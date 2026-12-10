@@ -202,6 +202,44 @@ def test_the_published_headers_allow_only_the_pages_own_scripts(tmp_path):
     assert "frame-ancestors 'none'" in rules
 
 
+def test_live_json_carries_exactly_what_the_page_was_built_with(tmp_path):
+    """live.json (published with the project site) holds the same rendered parts as the page, so a
+    page built from an earlier run shows this run's numbers as the build would have written them."""
+    page = show.build(tmp_path / "showcase", _report_at(tmp_path))
+    html = page.read_bytes().decode("utf-8")
+    live = json.loads((page.parent / "live.json").read_text(encoding="utf-8"))
+    assert live["schema"] == show.LIVE_SCHEMA and live["substitutions"] == 0
+    assert live["generated"] == REPORT["generated"]
+    assert live["scene"] == json.loads(re.search(r'id="scene-data">(.*?)</script>', html, re.S)[1])
+    for key, part in live["html"].items():
+        el = re.search(rf'data-live="{key}">(.*?)</(?:div|ol|ul|p|section)>\s', html, re.S)
+        assert el and part in html, f"{key}: the page and live.json disagree"
+    assert f'data-live-text="au_core">{live["au_core"]}<' in html
+    config = json.loads(re.search(r'id="live">(.*?)</script>', html, re.S)[1])
+    assert config == {"url": show.LIVE_URL, "schema": show.LIVE_SCHEMA, "generated": REPORT["generated"]}
+
+
+def test_the_page_may_read_live_numbers_only_from_the_project_site(tmp_path):
+    from gateway import site
+    page = show.build(tmp_path / "showcase", _report_at(tmp_path))
+    rules = (page.parent / "_headers").read_text(encoding="utf-8")
+    origin = site.SITE_URL.split("/")[2]
+    assert show.LIVE_URL.startswith(site.SITE_URL)
+    assert re.search(r"connect-src ([^;]*);", rules)[1] == f"'self' https://{origin}"
+
+
+def test_every_part_that_depends_on_the_run_is_marked_for_live_numbers():
+    """A page built from an older run must not mix its numbers with a newer run's: every part
+    rendered from the report is one of the parts live.json replaces."""
+    src = show.PAGE.read_text(encoding="utf-8")
+    from_report = {"__GATES__": "gates", "__SCALE_LEAD__": "scale_lead", "__FIGURES__": "figures",
+                   "__LEGEND__": "legend", "__PROVENANCE__": "provenance", "__ABOUT__": "about"}
+    for marker, key in from_report.items():
+        assert re.search(rf'data-live="{key}"[^>]*>\s*{marker}', src), marker
+    assert 'data-live-text="au_core">__AU_CORE__<' in src
+    assert set(from_report.values()) == set(show.run_parts({**show.build_data(REPORT)})["html"])
+
+
 def _report_at(path):
     p = path / "report.json"
     p.write_text(json.dumps(REPORT), encoding="utf-8")

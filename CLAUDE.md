@@ -88,7 +88,10 @@ examples in `.../package/example/`. Do not answer from memory.
   from this repository: no token) while GitHub Pages keeps the project site. What is live is
   `showcase-live/`, a byte-for-byte copy of one CI build from main put there only by
   `scripts/refresh_showcase.py` (with `release.json` naming the run); never build it locally or
-  edit it by hand. It is the one page with
+  edit it by hand. Its numbers come from `showcase/live.json`, which CI publishes with the project
+  site from main only: the build's own rendered run parts (`run_parts`), placed by the page when the
+  run is newer and has no substitutions, never recomputed; every part rendered from the report is
+  marked `data-live` so numbers from two runs never mix. It is the one page with
   its own look and motion instead of `site.py`'s layout and palette (by the owner's choice): the
   black-and-white system of the owner's portfolio and STNC (self-hosted Instrument Sans and Serif,
   Lenis smooth scroll, both in `assets/` with their licences, Lenis pinned in `versions.toml`); its
