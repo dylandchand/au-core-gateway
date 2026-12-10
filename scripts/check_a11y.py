@@ -14,7 +14,7 @@ the Monitor's live feed. A clean result here is a floor, not a certificate; the 
 (scripts/check_keyboard.py) and a person with a screen reader cover more.
 
 Usage:  python scripts/check_a11y.py <site dir> <axe-core dir> <pyodide dir>
-  <site dir> holds index.html (Results), inspector/ and monitor/, as published.
+  <site dir> holds index.html (Results), showcase/, inspector/ and monitor/, as published.
 """
 
 from __future__ import annotations
@@ -50,6 +50,17 @@ STATES = {
         ("a problem opened", "document.querySelector('#causes button, #causes [role=button], #causes a')?.click()", 400),
         ("a record opened", "document.querySelector('#records-list button, #records-list a, #records-list [tabindex]')?.click()", 400),
     ],
+    "showcase/": [
+        ("loaded", "", 300),
+        # Part-way through scenes, where values are highlighted (pinned on a wide screen, played
+        # once on a phone), then the field of dots, then everything at rest.
+        ("translation under way", "window.scrollTo(0, (e => e.offsetTop + 0.3 * Math.max(0, e.offsetHeight - innerHeight))(document.getElementById('translate')))", 1600),
+        ("refusal asking", "window.scrollTo(0, (e => e.offsetTop + 0.4 * Math.max(0, e.offsetHeight - innerHeight))(document.getElementById('refuse')))", 1600),
+        ("checks running", "window.scrollTo(0, (e => e.offsetTop + 0.6 * Math.max(0, e.offsetHeight - innerHeight))(document.getElementById('check')))", 1600),
+        ("population checked", "window.scrollTo(0, (e => e.offsetTop + 1 * Math.max(0, e.offsetHeight - innerHeight))(document.getElementById('scale')))", 1800),
+        ("motion paused", "window.scrollTo(0, 0); document.getElementById('motion-toggle').click()", 300),
+        ("inverted", "document.getElementById('invert').click()", 1200),
+    ],
     "inspector/": [
         ("results shown", "", 300),
         ("technical detail on", "document.getElementById('tech-toggle')?.click()", 300),
@@ -69,6 +80,7 @@ STATES = {
 }
 READY = {
     "": "true",
+    "showcase/": "true",
     "inspector/": "document.getElementById('engine').classList.contains('ready')",
     "monitor/": "!document.getElementById('play').disabled",
 }

@@ -71,6 +71,11 @@ def main(argv: list[str] | None = None) -> int:
     mon.add_argument("--feed", type=Path, default=None,
                      help="a Synthea feed folder with adt/ and oru/ (default: the built-in examples only)")
     mon.add_argument("--out", type=Path, default=Path("out/monitor"))
+    show = sub.add_parser("showcase", help="build the Showcase page (the project in one page, with one run's headline numbers)")
+    show.add_argument("--report", type=Path, required=True, help="the report.json whose numbers the page shows")
+    show.add_argument("--out", type=Path, default=Path("out/showcase"))
+    show.add_argument("--allow-substituted", action="store_true",
+                      help="accept a report made with stand-in packages (local previews only, never publish)")
     args = parser.parse_args(argv)
 
     if args.command == "listen":
@@ -97,6 +102,15 @@ def main(argv: list[str] | None = None) -> int:
         from gateway.monitor import build as monitor
         page = monitor.build(args.out, args.feed)
         print(f"Interface Monitor: {page}")
+        return 0
+    if args.command == "showcase":
+        from gateway.showcase import build as showcase
+        try:
+            page = showcase.build(args.out, args.report, args.allow_substituted)
+        except showcase.SubstitutedReport as e:
+            print(f"Showcase not built: {e}", file=sys.stderr)
+            return 1
+        print(f"Showcase: {page}")
         return 0
 
     if args.command == "dashboard":

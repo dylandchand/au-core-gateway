@@ -191,6 +191,10 @@ jobs:
           python -m gateway inspector --report site-run/report.json --out site/inspector
           # The Interface Monitor: the same faulted Synthea feed, acknowledged message by message.
           python -m gateway monitor --feed data/synthea-1000-faulted --out site/monitor
+          # The Showcase: the immersive tour, with this run's headline numbers (it refuses a report
+          # made with stand-in packages). Checked below with the other pages; published to
+          # Cloudflare from showcase-live/, a copy of one of these builds (scripts/refresh_showcase.py).
+          python -m gateway showcase --report site-run/report.json --out site/showcase
           # Its feed must show an error and a rejection, flag every planted fault and nothing else,
           # and acknowledge exactly as the command line does.
           v=$(python -c "import tomllib; print(tomllib.load(open('versions.toml','rb'))['inspector']['pyodide'])")
@@ -199,7 +203,7 @@ jobs:
 
       - name: Design check (advisory, never fails the build)
         continue-on-error: true
-        run: python scripts/check_design.py site/index.html site/inspector/index.html site/monitor/index.html
+        run: python scripts/check_design.py site/index.html site/showcase/index.html site/inspector/index.html site/monitor/index.html
 
       - name: Accessibility and keyboard checks (fail on a serious or critical WCAG finding)
         run: |

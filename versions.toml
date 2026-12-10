@@ -51,3 +51,14 @@ impeccable = "4.1.0"
 # axe-core (https://github.com/dequelabs/axe-core, MPL 2.0): automated WCAG 2.2 A/AA rules, no
 # account. scripts/check_a11y.py fails CI on a serious or critical WCAG finding.
 axe_core = "4.14.0"
+
+[showcase]
+# Wrangler (https://github.com/cloudflare/workers-sdk, MIT/Apache 2.0): Cloudflare's command line,
+# run by Cloudflare's own build (Workers Builds) as `npx wrangler@4.173.0 deploy` to serve
+# showcase-live/ (configured by wrangler.jsonc). Needs Node.js 22.19 or later.
+wrangler = "4.173.0"
+# The Workers runtime behaviour the Showcase is served with; wrangler.jsonc must say the same.
+compatibility_date = "2026-11-15"
+# Lenis (https://github.com/darkroomengineering/lenis, MIT): the smooth scrolling of the owner's
+# portfolio, copied into gateway/showcase/assets/vendor/ (with its licence). Change both together.
+lenis = "1.1.13"

@@ -1,0 +1,29 @@
+{
+  // The Showcase (gateway/showcase/) as a static site on Cloudflare Workers, at its own address.
+  // Cloudflare deploys it from this repository (Workers Builds, connected in the Cloudflare
+  // dashboard: no build command, deploy command `npx wrangler@4.173.0 deploy`) on each push to
+  // main. No Cloudflare token is kept anywhere.
+  //
+  // It serves showcase-live/: a byte-for-byte copy of the Showcase that one CI run on main built
+  // and checked, put there only by scripts/refresh_showcase.py, with release.json naming that run.
+  // Nothing else in the repository is ever served.
+  //
+  // The wrangler version and compatibility date are pinned in versions.toml ([showcase]);
+  // tests/unit/test_showcase.py keeps this file in step with them and with SHOWCASE_HOME in
+  // gateway/site.py.
+  "$schema": "https://unpkg.com/wrangler@4.173.0/config-schema.json",
+  "name": "au-core-gateway-showcase",
+  "compatibility_date": "2026-11-15",
+  // dylanchand.com is in the same Cloudflare account: the first deploy attaches this subdomain to
+  // the Worker, and Cloudflare adds its DNS record and certificate.
+  "routes": [
+    { "pattern": "gateway.dylanchand.com", "custom_domain": true }
+  ],
+  // Served only at the address above: no workers.dev copy, no preview addresses.
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    // Relative to this file. The page's _headers (security policy, cache) is applied from here.
+    "directory": "./showcase-live"
+  }
+}

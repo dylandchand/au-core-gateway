@@ -70,6 +70,27 @@ def test_monitor_page_structure(tmp_path):
     assert html.index('class="site-head"') < html.index("<main ") < html.index('class="site-foot"')
 
 
+def test_showcase_has_its_own_layout_but_the_same_essentials():
+    """The Showcase is the one page with its own look (CLAUDE.md). It still has one h1, a skip
+    link to the one <main id="main">, every section it lists, the provenance table and the
+    legal notices; and every page of the project site links to it."""
+    from gateway.showcase import build as show
+    html = show.render(show.build_data({"summary": {
+        "records": 0, "passed": 0, "patients": {"total": 0, "passed": 0},
+        "lab_reports": {"total": 0, "linked": 0, "results": 0},
+        "observations": {"built": 0, "validated": 0, "shapes": 0, "shapes_validated": 0, "mode": "all",
+                         "not_converted": 0}}}), show.example())
+    assert html.count("<h1") == 1
+    assert html.count("<main ") == 1 and 'id="main"' in html
+    assert html.index('<a class="skip" href="#main">') < html.index("<main ")
+    ids = _ids(html)
+    for anchor, _ in show.SECTIONS:
+        assert anchor in ids, f"section #{anchor} is missing from the page"
+    assert "Where this data comes from" in html and site.LEGAL in html
+    assert 'class="site-head"' not in html
+    assert f'href="{site.SHOWCASE_URL}"' in site.header("results")
+
+
 def test_theme_button_and_early_script():
     h = site.header("results")
     assert 'id="theme-toggle"' in h and 'aria-label="Switch to dark mode"' in h

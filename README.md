@@ -70,14 +70,14 @@ fixtures, on the real HL7 packages, and publishes it at
 Because that run includes the planted mistakes, some records on it fail on purpose; the page says
 so above its headline numbers. `make demo` builds one locally in a minute.
 
-Both pages share one layout (`gateway/site.py`): the same header with the site's pages, an
+Every page shares one layout (`gateway/site.py`): the same header with the site's pages, an
 "On this page" bar for jumping between sections (a single "Jump to" menu on phones), and the same
-footer with the project links and legal notices. CI also runs an advisory design check on both
-pages ([Impeccable](https://impeccable.style)'s deterministic rules: spacing, contrast, tap targets,
+footer with the project links and legal notices. CI also runs an advisory design check on every
+page ([Impeccable](https://impeccable.style)'s deterministic rules: spacing, contrast, tap targets,
 generic patterns), listing any deliberate exceptions with their reason.
 
 Accessibility is checked, not assumed. Before the site is published, CI runs
-[axe-core](https://github.com/dequelabs/axe-core) (`scripts/check_a11y.py`) on all three pages
+[axe-core](https://github.com/dequelabs/axe-core) (`scripts/check_a11y.py`) on all four pages
 in light and dark themes and at phone width, including after the clicks that reveal results,
 detail panels and the live feed, against WCAG 2.0, 2.1 and 2.2 level A and AA. The Australian
 Human Rights Commission names WCAG 2.2 AA as the benchmark under the Disability Discrimination Act.
@@ -86,6 +86,39 @@ then tabs through each page, confirming that focus is always visible, that nothi
 the skip link works and that each page's main controls work from the keyboard. Automated rules
 catch only part of WCAG, so these checks are a floor. They don't certify the site: whether labels
 make sense and how a screen reader user follows the Monitor's live feed still need a person.
+
+### Showcase
+
+The **Showcase** is a guided, animated story for someone meeting the project for the first time,
+in the same black-and-white system as the owner's portfolio and STNC (Instrument Sans and Serif, mono
+labels, hairlines, film grain, smooth scrolling). It follows one message: the lab's registration
+arrives, each value is located in its HL7 field, translated into the AU Core record (the gateway's own
+output on a built-in example, wired by its trace), a day-first birth date is refused rather than
+guessed (the gateway's own finding on another built-in example), the four checkpoints stop planted
+mistakes, and then the whole population of the run CI published is checked at once, one dot per
+record. On a wide screen each scene holds still while scrolling plays it; elsewhere each plays once.
+The look is free; the content is not. Like the dashboard it only displays the report and decides
+nothing, it refuses a report made with stand-in packages, all motion can be paused (and is off for
+visitors whose device asks for reduced motion), the page is complete without JavaScript, and it goes
+through the same accessibility, keyboard and design checks as the other pages.
+
+CI builds and checks it with the rest of the site. Cloudflare Workers serves one of those builds at
+**gateway.dylanchand.com**: `showcase-live/` is a byte-for-byte copy of the Showcase from a successful
+CI run on `main`, with `release.json` naming that run, and Cloudflare deploys it from this repository
+on each push to `main` (`wrangler.jsonc`). No Cloudflare token is stored anywhere. The project site on
+GitHub Pages stays as it is and links to it.
+
+- `python -m gateway showcase --report out/report.json` builds it into `out/showcase/`.
+- To update what is live: `python scripts/refresh_showcase.py` copies the Showcase from the latest
+  successful CI run on `main` (or a run you name) into `showcase-live/`, after checking the run and
+  the page; review and commit it. The live page changes only when you do this.
+- To connect it (once): in the Cloudflare dashboard, create a Worker from this GitHub repository
+  (Workers Builds), with no build command and the deploy command `npx wrangler@4.173.0 deploy`, and
+  turn off builds for other branches. Cloudflare's GitHub app needs access to this repository. The
+  first deploy attaches gateway.dylanchand.com. Once it is live, point `SHOWCASE_URL` in
+  `gateway/site.py` at `SHOWCASE_HOME`.
+- The build writes Cloudflare's `_headers` beside the page: a content security policy that runs only
+  the page's own scripts (by hash) and loads only its own files.
 
 ### Message Inspector
 
@@ -205,6 +238,7 @@ says `Patient.identifier[0]` is wrong, the gateway can say *PID-3, first repeat,
 | `gateway/faults.py` | Score a run against the fault injector's ledger | Count a fault found at the wrong field |
 | `gateway/store.py` | Every run in SQLite; error diffs between runs | Decide anything |
 | `gateway/dashboard/` | The report as a page, in plain language | Decide anything |
+| `gateway/showcase/` | The immersive tour, with one run's headline numbers | Decide anything, or show numbers from a substituted run |
 
 Issues are **errors** (the record does not conform), **warnings**, **could not check** (the
 validator needs a terminology server for that code: Australian code lists from NCTS, LOINC,
