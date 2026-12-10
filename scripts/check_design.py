@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# (rule, text in the finding's snippet, why it stays)
+# (rule, text in the finding's snippet, why it stays[, the one page it applies to])
 DELIBERATE = [
     ("side-tab", ".json .ln.", "a coloured bar at the start of a code line marks that line (a problem, or the "
                                "one selected), as code editors do; it sits on a line, not a card"),
@@ -27,12 +27,22 @@ DELIBERATE = [
                          "of a code line that holds an error or warning, as code editors do; on a line, not a card"),
     ("cramped-padding", "prov-table", "a bordered frame round a data table ('Where this data comes from'): the "
                                       "table's own cells carry the padding, as in any data table"),
+    # The Showcase keeps the owner's portfolio and STNC system on purpose (CLAUDE.md); only there:
+    ("cramped-padding", "children flush against border", "hairline-ruled columns and rows, text aligned to the start "
+     "of each rule, as on the owner's portfolio and its case studies", "showcase/"),
+    ("overused-font", "instrument s", "Instrument Sans and Serif are the owner's brand type, shared with the portfolio "
+     "and STNC, chosen by the owner for the Showcase", "showcase/"),
+    ("all-caps-body", "uppercase on", "the mono labels and buttons of the owner's system; the counted characters include "
+     "each link's visually hidden screen-reader text, e.g. '(on the project site)'", "showcase/"),
 ]
 
 
-def deliberate(f: dict) -> str | None:
-    for rule, text, why in DELIBERATE:
-        if f.get("antipattern") == rule and text in f.get("snippet", ""):
+def deliberate(f: dict, page: str = "") -> str | None:
+    page = page.replace("\\", "/")
+    for rule, text, why, *only in DELIBERATE:
+        if only and f"/{only[0]}" not in page and not page.startswith(only[0]):
+            continue
+        if f.get("antipattern") == rule and text in f.get("snippet", "").lower():
             return why
     return None
 
@@ -49,7 +59,7 @@ def main(pages: list[str]) -> int:
         except json.JSONDecodeError:
             print(f"{page}: the design check did not run ({run.stderr.strip()[:200]})")
             continue
-        kept = [(f, deliberate(f)) for f in findings]
+        kept = [(f, deliberate(f, page)) for f in findings]
         live = [f for f, why in kept if not why]
         open_count += len(live)
         print(f"{page}: {len(live)} finding(s), {len(findings) - len(live)} set aside as deliberate")

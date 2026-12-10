@@ -81,8 +81,28 @@ examples in `.../package/example/`. Do not answer from memory.
   explanatory text live in `template.html` and must stay accurate to the spec and the code (no
   claims the report doesn't support). The page is written for non-technical readers;
   developer detail goes behind the "Technical detail" switch (`.tech`). After changing
-  `template.html`, the inspector's or the monitor's `page.html`, build the page (for the dashboard, run
-  `python scripts/check_dashboard.py` on it) and look at it in both themes and at phone width.
+  `template.html`, the inspector's, the monitor's or the showcase's `page.html`, build the page (for the
+  dashboard, run `python scripts/check_dashboard.py` on it) and look at it in both themes and at phone width.
+- `gateway/showcase/` is the Showcase: an immersive one-page tour for first-time visitors, published
+  on its own (Cloudflare Workers at gateway.dylanchand.com, `wrangler.jsonc`, deployed by Cloudflare
+  from this repository: no token) while GitHub Pages keeps the project site. What is live is
+  `showcase-live/`, a byte-for-byte copy of one CI build from main put there only by
+  `scripts/refresh_showcase.py` (with `release.json` naming the run); never build it locally or
+  edit it by hand. It is the one page with
+  its own look and motion instead of `site.py`'s layout and palette (by the owner's choice): the
+  black-and-white system of the owner's portfolio and STNC (self-hosted Instrument Sans and Serif,
+  Lenis smooth scroll, both in `assets/` with their licences, Lenis pinned in `versions.toml`); its
+  content follows every other rule. It only displays a report.json (counts copied, never
+  recomputed; no pass/fail logic) and refuses a report with package substitutions unless
+  `--allow-substituted` (local previews only). Its translation animation is the gateway's own output
+  on the first clean built-in example, with each value's HL7 field from the builder's trace, and its
+  refusal scene is the gateway's own finding on `fixtures/faults/birth-date-day-first.hl7`; never
+  hand-write either. It is a guided story (scenes pinned and scrubbed by scroll on wide screens, played once
+  elsewhere), not a copy of the dashboard: detail stays on the project site. Green and red still mean passed/caught and failed/missed, always with words. Text
+  never fades in; all motion stops with its Motion switch or the device's reduce-motion
+  setting, and the page is complete without JavaScript. It still has one h1, a skip link, one
+  `<main id="main">`, the provenance table and the legal notices, and goes through the same
+  accessibility, keyboard and design checks.
 - `gateway/inspector/` is the Message Inspector: a static page that runs the unchanged gateway in
   the browser (Pyodide, pinned in `versions.toml`). `bridge.py` adds display data only (lines,
   decimal-safe resources, JSON path -> HL7 field from the builders' traces) and never decides
@@ -112,8 +132,8 @@ examples in `.../package/example/`. Do not answer from memory.
 - `gateway/site.py` is the site's one layout and palette (black and white; colour only for meaning:
   error, warning, pass, couldn't check): header (site pages, current page marked, links
   leaving the site marked, a light/dark button that follows the device until chosen), the "On this page" bar with page controls, and footer (incl. the legal
-  notices). Every page fills its placeholders from it; never give a page its own header, nav or
-  footer. Each page has one h1, one `<main id="main">`, and an `id` for every section it lists.
+  notices). Every page of the project site fills its placeholders from it; never give one of those
+  pages its own header, nav or footer (the Showcase is the one exception, see above). Each page has one h1, one `<main id="main">`, and an `id` for every section it lists.
   Problems shown in code use its `hl-error`/`hl-warning` (field) and `ln-error`/`ln-warning` (line)
   classes on every page: red for an error, amber for a warning.
 - `gateway/provenance.py` says where a page's data came from: generated feeds carry `source.json`

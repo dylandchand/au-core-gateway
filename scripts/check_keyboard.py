@@ -28,6 +28,7 @@ from check_a11y import READY, router  # noqa: E402
 MAX_STOPS = 600
 KEY = {   # controls a keyboard user must be able to reach on each page
     "": ["#tech-toggle", "#theme-toggle, .theme-btn", "#ft-tabs [role=tab]", "#f-search"],
+    "showcase/": ["#motion-toggle", "#invert", ".cta .btn", ".x-a"],
     "inspector/": ["#msg", "#run", ".ex", "#clear", "#tech-toggle"],
     "monitor/": ["#play", "#reset", "#chips .chip"],
 }
@@ -39,6 +40,9 @@ USE = {
          ("#records-list .rec[tabindex='0']", "ArrowDown",
           "document.activeElement.matches('#records-list .rec') && document.activeElement.getAttribute('aria-current') === 'true'"
           " && document.activeElement !== document.querySelector('#records-list .rec')")],
+    "showcase/": [("#motion-toggle", "Enter", "document.getElementById('motion-toggle').dataset.toggled === '1'"),
+                  ("#invert", "Enter", "document.documentElement.dataset.theme === 'invert'"),
+                  (".cta .btn.primary", "Enter", "location.hash === '#read'")],
     "inspector/": [(".ex >> nth=3", "Enter", "document.getElementById('editor-tag').textContent.length > 0 && !document.getElementById('results').hidden")],
     "monitor/": [("#chips .chip >> nth=0", "Enter", "document.querySelectorAll('#log .row').length > 0")],
 }

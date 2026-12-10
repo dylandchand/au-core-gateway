@@ -1,0 +1,1063 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AU Core Gateway · From lab message to Australian standard record</title>
+<meta name="description" content="Follow one pathology lab message as AU Core Gateway reads it, translates it into Australia's national FHIR standard, refuses what it would have to guess, and proves it at scale.">
+<meta name="theme-color" content="#050505">
+<link rel="canonical" href="__CANONICAL__">
+<link rel="preload" href="assets/fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+// Before first paint: say JavaScript is on, and apply a saved inverted theme so it never flashes.
+(function () {
+  var r = document.documentElement; r.classList.add("js");
+  try { if (localStorage.getItem("gw-showcase-theme") === "invert") r.dataset.theme = "invert"; } catch (e) {}
+})();
+</script>
+<style>
+/* ===== The Showcase (gateway/showcase/) =====
+   A guided story, told by following one message: it arrives, is read, translated, a bad value
+   is refused, the checks run, then the whole population is checked at once. On a wide screen
+   each scene pins and its drawing is scrubbed by the scroll; elsewhere each scene plays once
+   as it comes into view. The look is the black-and-white system of the owner's portfolio and
+   STNC. Colour appears only for meaning (green passed / caught, red failed / missed, always
+   with words). Text never fades in; the drawings are decoration over text that says the same,
+   and all motion stops with the Motion switch or the device's reduce-motion setting. */
+@font-face {
+  font-family: "Instrument Sans"; font-style: normal; font-weight: 400 700; font-stretch: 75% 100%; font-display: swap;
+  src: url(assets/fonts/instrument-sans-latin.woff2) format("woff2");
+}
+@font-face {
+  font-family: "Instrument Serif"; font-style: normal; font-weight: 400; font-display: swap;
+  src: url(assets/fonts/instrument-serif-latin.woff2) format("woff2");
+}
+@font-face {
+  font-family: "Instrument Serif"; font-style: italic; font-weight: 400; font-display: swap;
+  src: url(assets/fonts/instrument-serif-italic-latin.woff2) format("woff2");
+}
+:root {
+  color-scheme: dark;
+  --bg: #050505; --fg: #f2f2f2; --ink: var(--fg); --ink-2: #c4c4c4; --muted: #8f8f8f; --faint: #5a5a5a;
+  --line: #1f1f1f; --line-strong: #383838; --surface: #0c0c0c; --surface-2: #151515;
+  --pass: #5ad08a; --fail: #ff6f6f;
+  --sans: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --serif: "Instrument Serif", ui-serif, Georgia, serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, Menlo, monospace;
+  --expo: cubic-bezier(0.16, 1, 0.3, 1); --quart: cubic-bezier(0.76, 0, 0.24, 1);
+  --gutter: clamp(16px, 3vw, 40px); --head-h: 64px; --r-lg: 2px;
+}
+:root[data-theme="invert"] {
+  color-scheme: light;
+  --bg: #f4f4f2; --fg: #0a0a0a; --ink-2: #333333; --muted: #5e5e5e; --faint: #9a9a9a;
+  --line: #dcdcda; --line-strong: #bdbdbb; --surface: #ebebe9; --surface-2: #e1e1de;
+  --pass: #17773f; --fail: #c42b2b;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { background: var(--bg); -webkit-text-size-adjust: 100%; scroll-padding: 76px 0 56px; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 400 16px/1.55 var(--sans);
+  -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+::selection { background: var(--fg); color: var(--bg); }
+h1, h2, h3 { margin: 0; font-weight: 500; text-wrap: balance; }
+p { margin: 0; text-wrap: pretty; }
+a { color: inherit; text-decoration: none; }
+code { font-family: var(--mono); font-size: 0.9em; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
+main:focus, section[tabindex="-1"]:focus { outline: none; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skip { position: fixed; top: 12px; left: var(--gutter); z-index: 120; padding: 10px 16px; border-radius: 999px;
+  background: var(--fg); color: var(--bg); font-size: 14px; transform: translateY(-180%); transition: transform .3s var(--expo); }
+.skip:focus-visible { transform: none; outline-offset: 2px; }
+.wrap { max-width: 1600px; margin: 0 auto; padding: 0 var(--gutter); }
+.label { font-family: var(--mono); font-size: 11px; line-height: 1.4; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+.serif { font-family: var(--serif); font-style: italic; font-weight: 400; letter-spacing: -0.01em; }
+.dec { display: contents; }
+.dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; border: 1px solid currentColor; flex: none; }
+.dot--live { background: currentColor; }
+.mk { display: inline-block; width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.mk.pass { background: var(--pass); }
+.mk.fail { background: var(--fail); }
+.ico { width: 12px; height: 12px; flex: none; }
+.banner { margin: 84px var(--gutter) 0; padding: 12px 16px; border: 1px solid var(--fail); font-size: 14px; }
+
+/* Lenis smooth scroll */
+html.lenis, html.lenis body { height: auto; }
+.lenis.lenis-smooth { scroll-behavior: auto !important; }
+.lenis.lenis-stopped { overflow: hidden; }
+/* Circular invert (View Transitions) */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-new(root) { z-index: 9999; }
+
+/* ---------- Film grain ---------- */
+.grain { pointer-events: none; position: fixed; inset: 0; z-index: 100; overflow: hidden; opacity: .085; }
+:root[data-theme="invert"] .grain { opacity: .1; }
+.grain::after { content: ""; position: absolute; inset: -120px;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 220px 220px; animation: grain .7s steps(1) infinite; }
+@keyframes grain {
+  0%,100% { transform: translate(0,0); } 10% { transform: translate(-30px,-60px); } 20% { transform: translate(-90px,30px); }
+  30% { transform: translate(40px,-100px); } 40% { transform: translate(-30px,100px); } 50% { transform: translate(-90px,60px); }
+  60% { transform: translate(90px,0); } 70% { transform: translate(0,90px); } 80% { transform: translate(20px,110px); } 90% { transform: translate(-60px,60px); }
+}
+
+/* ---------- Top bar ---------- */
+.topbar { position: fixed; inset: 0 0 auto 0; z-index: 50; display: flex; justify-content: space-between; align-items: center;
+  gap: 16px; padding: 18px var(--gutter); }
+.topfade { position: fixed; inset: 0 0 auto 0; z-index: 49; height: 92px; pointer-events: none;
+  background: linear-gradient(var(--bg) 30%, color-mix(in srgb, var(--bg) 70%, transparent) 60%, transparent);
+  opacity: 0; transition: opacity .5s var(--expo); }
+.is-scrolled .topfade { opacity: 1; }
+.topbar__side { display: flex; align-items: center; gap: 18px; }
+.mark { display: inline-flex; align-items: center; gap: 10px; min-height: 24px; font: 500 11px/1 var(--mono); letter-spacing: .2em;
+  text-transform: uppercase; white-space: nowrap; }
+.mark svg { width: 12px; height: 12px; transition: transform 1.2s var(--expo); }
+.mark:hover svg { transform: rotate(180deg); }
+.secnav ul { list-style: none; margin: 0; padding: 0; display: flex; gap: 2px; }
+.secnav a { position: relative; display: inline-flex; align-items: center; gap: 7px; min-height: 24px; padding: 4px 8px;
+  font: 11px/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--muted); transition: color .3s var(--expo); }
+.secnav a::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; transform: scale(0); transition: transform .4s var(--expo); }
+.secnav a[aria-current] { color: var(--fg); }
+.secnav a[aria-current]::before { transform: scale(1); }
+.secnav a:hover { color: var(--fg); }
+@media (min-width: 1180px) {
+  .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: 24px; }
+  .topbar > .topbar__side { justify-self: end; }
+}
+@media (max-width: 1179px) { .secnav { display: none; } }
+.toplink { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 24px; font: 11px/1 var(--mono);
+  letter-spacing: .16em; text-transform: uppercase; }
+.toplink::after { content: ""; position: absolute; left: 0; right: 0; bottom: 2px; height: 1px; background: currentColor;
+  transform: scaleX(0); transform-origin: right; transition: transform .5s var(--expo); }
+.toplink:hover::after { transform: scaleX(1); transform-origin: left; }
+.switch { display: inline-flex; align-items: center; gap: 7px; min-height: 24px; }
+.switch__state { font: 500 11px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; padding: 3px 5px;
+  border: 1px solid var(--line-strong); border-radius: 3px; color: var(--fg); transition: background-color .2s, color .2s, border-color .2s; }
+.switch[aria-pressed="true"] .switch__state { background: var(--fg); border-color: var(--fg); color: var(--bg); }
+.switch:hover .label { color: var(--fg); }
+.invert-btn { position: relative; width: 14px; height: 14px; border-radius: 50%; border: 1px solid currentColor;
+  background: linear-gradient(90deg, currentColor 50%, transparent 50%); transition: transform .8s var(--expo); }
+.invert-btn::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; }
+.invert-btn:hover { transform: rotate(180deg); }
+
+/* ---------- Buttons ---------- */
+.cta { display: flex; flex-wrap: wrap; gap: 10px; }
+.btn { display: inline-flex; align-items: center; gap: 12px; min-height: 42px; padding: 12px 18px 12px 20px; border-radius: 999px;
+  font: 11px/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; border: 1px solid var(--fg);
+  transition: background-color .3s var(--expo), color .3s var(--expo); }
+.btn .ico { transition: transform .6s var(--expo); }
+.btn:hover .ico { transform: rotate(45deg); }
+.btn.primary { background: var(--fg); color: var(--bg); }
+.btn.primary:hover { background: transparent; color: var(--fg); }
+.btn.secondary:hover { background: var(--fg); color: var(--bg); }
+.note { font-size: 13px; color: var(--muted); }
+
+/* ---------- Opening: the title, and a message arriving ---------- */
+.hero { max-width: 1600px; margin: 0 auto; padding: clamp(110px, 15vh, 160px) var(--gutter) 0; min-height: 100vh;
+  display: flex; flex-direction: column; }
+.title { margin: 0 0 0 -0.05em; font-weight: 500; font-size: clamp(52px, 10.4vw, 168px); line-height: .86; letter-spacing: -0.062em; }
+.title .w { display: inline-block; overflow: hidden; padding-bottom: .08em; vertical-align: top; }
+.title .serif { letter-spacing: -0.03em; }
+.title .ch { display: inline-block; transition: transform 1.3s var(--expo); }
+html.js:not(.motion-off) .hero:not(.is-ready) .title .ch { transform: translateY(108%); }
+.hero__row { position: relative; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(20px, 4vw, 64px);
+  margin-top: clamp(22px, 3vw, 36px); padding-top: 22px; align-items: start; }
+.hero__row::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: var(--line-strong);
+  transform-origin: left; transition: transform 1.4s var(--quart) .2s; }
+html.js:not(.motion-off) .hero:not(.is-ready) .hero__row::before { transform: scaleX(0); }
+.hero__lead { display: grid; gap: 22px; align-content: start; }
+.statement { font-size: clamp(22px, 2.3vw, 34px); line-height: 1.3; letter-spacing: -0.03em; max-width: 18ch; }
+.statement .serif { letter-spacing: -0.015em; }
+.lede { font-size: 17px; line-height: 1.6; color: var(--ink-2); max-width: 46ch; }
+.msg { border: 1px solid var(--line-strong); background: var(--surface); }
+.msg pre { margin: 0; padding: 16px; font: 400 13px/1.9 var(--mono); white-space: pre-wrap; word-break: break-all; color: var(--muted); min-height: 9.5em; }
+.ml { display: block; padding: 0 4px; transition: background-color .5s var(--expo), color .5s var(--expo); }
+.ml.pid { color: var(--fg); }
+.ml.pid.on { background: var(--fg); color: var(--bg); }
+.ml.typing::after { content: ""; display: inline-block; width: .55em; height: 1.1em; margin-left: 1px; vertical-align: -0.2em; background: var(--fg);
+  animation: caret 1s steps(1) infinite; }
+@keyframes caret { 50% { visibility: hidden; } }
+.cue { margin-top: auto; padding: 40px 0 28px; display: flex; align-items: center; gap: 14px; }
+.cue-line { position: relative; width: 64px; height: 1px; background: var(--line-strong); overflow: hidden; }
+.cue-line::after { content: ""; position: absolute; inset: 0; background: var(--fg); transform: translateX(-100%); animation: cue 2.2s var(--quart) 1.2s 4; }
+@keyframes cue { 60%, 100% { transform: translateX(100%); } }
+
+/* ---------- Panels, HL7 and FHIR ---------- */
+.panel { position: relative; z-index: 1; border: 1px solid var(--line-strong); background: var(--surface); }
+.panel-h { display: flex; justify-content: space-between; gap: 12px; padding: 11px 14px; border-bottom: 1px solid var(--line); }
+.panel-h .label:last-child { text-align: right; }
+@media (max-width: 1279px) { .panel-h .label.wide { display: none; } }
+.hl7 { margin: 0; padding: 16px 14px 18px; font: 400 15px/1.95 var(--mono); white-space: pre-wrap; word-break: break-all; }
+.hl7 .sep { color: var(--muted); transition: color .2s; }
+.hl7 .sep.lit { color: var(--fg); }
+.hl7 .f, .hl7 .xf { padding: 1px 0; transition: background-color .3s var(--expo), color .3s var(--expo), box-shadow .3s var(--expo);
+  box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.hl7 .f.on { box-shadow: inset 0 0 0 1px var(--fg); }
+.hl7 .f.cur { background: var(--fg); color: var(--bg); }
+.hl7 .f.cur .sep { color: var(--bg); }
+.hl7 .xf.on { box-shadow: inset 0 0 0 1px var(--fail); }
+.fhir { margin: 0; padding: 12px 0 14px; font: 400 12.5px/1.75 var(--mono); color: var(--muted); }
+.jl { display: block; white-space: pre-wrap; overflow-wrap: anywhere; padding: 0 14px 0 calc(14px + var(--i) * 1.2em);
+  transition: background-color .3s var(--expo), color .3s var(--expo); }
+.j-k { color: var(--muted); }
+.j-v { color: var(--fg); overflow-wrap: anywhere; }
+.jl.on { background: var(--surface-2); color: var(--fg); }
+.jl.cur { background: var(--fg); color: var(--bg); }
+.jl.cur .j-k, .jl.cur .j-v { color: var(--bg); }
+.wires { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; overflow: visible; }
+.wires path { fill: none; stroke: var(--fg); stroke-width: 1; stroke-dasharray: 1; stroke-dashoffset: 0; }
+.wires path.rest { stroke: var(--line-strong); }
+
+/* ---------- Scenes ---------- */
+.scene { position: relative; }
+.stage { position: relative; display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: clamp(24px, 4vw, 72px);
+  align-items: center; max-width: 1600px; margin: 0 auto; padding: clamp(80px, 10vw, 140px) var(--gutter) 0; }
+html.pin .scene { height: calc(var(--len, 2.4) * 100vh); }
+html.pin .stage { position: sticky; top: 0; height: 100vh; padding-top: 84px; padding-bottom: 64px; }
+/* A scene whose content is taller than the screen is not pinned: it scrolls past and plays once. */
+html.pin .scene.loose { height: auto; }
+html.pin .scene.loose .stage { position: relative; height: auto; padding: clamp(80px, 10vw, 140px) var(--gutter) 0; }
+.lock { display: grid; gap: 16px; align-content: center; }
+.lock h2 { font-size: clamp(34px, 3.8vw, 60px); line-height: .98; letter-spacing: -0.045em; }
+.lock h2 .serif { letter-spacing: -0.02em; }
+.lead { font-size: 17px; line-height: 1.6; color: var(--ink-2); max-width: 44ch; }
+.small { font-size: 13px; color: var(--muted); max-width: 52ch; }
+/* How far through the scene you are: a hairline under the words (decoration). */
+.sp { display: block; height: 1px; background: var(--line-strong); overflow: hidden; max-width: 240px; }
+.sp i { display: block; height: 1px; background: var(--fg); transform: scaleX(var(--p, 1)); transform-origin: left; }
+html:not(.pin) .sp, .scene.loose .sp { display: none; }
+.vis { position: relative; }
+.cap { position: absolute; left: 0; top: -28px; }
+/* Each scene's top rule draws across as it arrives. */
+.stage::before { content: ""; position: absolute; left: var(--gutter); right: var(--gutter); top: 0; height: 1px;
+  background: var(--line-strong); transform-origin: left; transition: transform 1.4s var(--quart); }
+html.pin .scene:not(.loose) .stage::before { display: none; }
+.scene.pre .stage::before { transform: scaleX(0); }
+
+/* Read: the line, its four located values, and the field each came from */
+.rrs { list-style: none; margin: 56px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 1px solid var(--line-strong); }
+.rr { position: relative; display: grid; gap: 4px; align-content: start; padding: 12px 14px 4px 0; }
+.rr + .rr { padding-left: 14px; border-left: 1px solid var(--line); }
+.rr::before { content: ""; position: absolute; left: 0; right: 0; top: -1px; height: 1px; background: var(--fg); transform: scaleX(0);
+  transform-origin: left; transition: transform .6s var(--expo); }
+.rr.cur::before { transform: scaleX(1); }
+.rr-at { font: 12px/1.4 var(--mono); letter-spacing: .12em; color: var(--fg); }
+.rr-name { font-size: 13.5px; color: var(--muted); }
+.rr-v { margin-top: 6px; font-size: 15px; overflow-wrap: anywhere; }
+
+/* Translate: values on the left, the record the gateway wrote on the right */
+.tx { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.5fr); gap: clamp(56px, 7vw, 120px); align-items: center; }
+.chips { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.chip { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--line-strong); background: var(--surface);
+  transition: background-color .3s var(--expo), color .3s var(--expo), border-color .3s var(--expo); }
+.chip-at { font: 11px/1.4 var(--mono); letter-spacing: .12em; color: var(--muted); }
+.chip code { font-size: 14px; overflow-wrap: anywhere; }
+.chip.on { border-color: var(--fg); }
+.chip.cur { background: var(--fg); color: var(--bg); }
+.chip.cur .chip-at { color: var(--bg); }
+.maps { list-style: none; margin: 4px 0 0; padding: 0; border-top: 1px solid var(--line-strong); }
+.maps li { position: relative; display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: 0 12px; padding: 8px 0 9px; border-bottom: 1px solid var(--line); }
+.maps li::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--fg); transform: scaleY(0); transition: transform .5s var(--expo); }
+.maps li.cur::before { transform: scaleY(1); }
+.m-at { grid-row: 1 / span 3; font: 12px/1.5 var(--mono); letter-spacing: .08em; padding-left: 10px; }
+.m-name { font-size: 13px; color: var(--muted); }
+.m-pair { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 14px; }
+.m-hl7, .m-fhir { overflow-wrap: anywhere; }
+.m-arrow { color: var(--muted); }
+.m-path { display: none; }
+
+/* Refuse: one ambiguous value, two possible days, and the gateway's answer */
+.rf-stage { display: grid; justify-items: start; gap: 18px; margin-top: 48px; }
+.rf-val { position: relative; display: inline-block; font: 400 clamp(52px, 7vw, 112px)/1 var(--mono); letter-spacing: -0.04em; }
+.rf-val::after { content: ""; position: absolute; left: -2%; right: -2%; top: 52%; height: 3px; background: var(--fail); transform: scaleX(0);
+  transform-origin: left; transition: transform .7s var(--expo); }
+.rf-stage.done .rf-val::after { transform: scaleX(1); }
+.rf-reads { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; min-height: 44px; }
+.rd { padding: 8px 14px; border: 1px solid var(--line-strong); border-radius: 999px; font-size: clamp(16px, 1.5vw, 20px);
+  transition: background-color .25s, color .25s, border-color .25s; }
+.rd.on { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.rf-stage.done .rd { text-decoration: line-through; text-decoration-color: var(--fail); color: var(--muted); }
+.rd-or { font-family: var(--serif); font-style: italic; font-size: 20px; color: var(--muted); }
+.rf-stamp { display: inline-flex; align-items: center; gap: 10px; padding: 10px 16px; border: 1px solid var(--fail);
+  font: 500 12px/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; transform-origin: left center; transition: transform .5s var(--expo); }
+.finding { display: grid; gap: 6px; padding: 14px 16px; border: 1px solid var(--line-strong); border-left: 2px solid var(--fail); }
+.finding-h { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 500; }
+.finding-m { font-size: 13.5px; color: var(--muted); }
+.finding-m code { color: var(--fg); }
+.finding-t { font-size: 14px; color: var(--ink-2); }
+
+/* Check: four gates on one line; planted mistakes stop at theirs */
+.track { position: relative; height: 56px; }
+.track::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: var(--line-strong); }
+.node { position: absolute; top: 50%; width: 13px; height: 13px; margin: -6.5px 0 0 -6.5px; border-radius: 50%; border: 1px solid var(--fg);
+  background: var(--bg); transition: transform .4s var(--expo), border-color .4s; }
+.node.hit { transform: scale(1.5); border-color: var(--fail); }
+.pk { position: absolute; top: 50%; left: 0; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: var(--fg); visibility: hidden; }
+.pk.shown { visibility: visible; }
+.pk.stopped { background: var(--fail); width: 10px; height: 10px; margin: -5px 0 0 -5px; }
+.gates { list-style: none; margin: 18px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 1px solid var(--line-strong); }
+.gate { position: relative; display: grid; gap: 8px; align-content: start; padding: 14px 14px 0 0; }
+.gate + .gate { padding-left: 14px; border-left: 1px solid var(--line); }
+.gate h3 { font-size: clamp(19px, 1.7vw, 24px); line-height: 1.05; letter-spacing: -0.03em; }
+.g-w { font-size: 13.5px; color: var(--muted); }
+.g-c { display: flex; align-items: center; gap: 8px; margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13.5px; font-weight: 500; }
+.g-k { margin: 0; padding-left: 16px; display: grid; gap: 3px; font-size: 12.5px; color: var(--muted); }
+
+/* Scale: every record as a dot; a wave checks them all */
+.field { display: block; width: 100%; aspect-ratio: 16 / 10; }
+/* Pinned, the field takes whatever height the legend and figures leave. */
+html.pin .scene:not(.loose) .vis-scale { display: flex; flex-direction: column; height: calc(100vh - 148px); }
+html.pin .scene:not(.loose) .field { flex: 1 1 0; height: 0; min-height: 140px; aspect-ratio: auto; }
+.legend { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 22px; font-size: 13px; color: var(--muted); }
+.legend li { display: inline-flex; align-items: center; gap: 8px; }
+.key { width: 9px; height: 9px; flex: none; }
+.k-clean { background: var(--fg); }
+.k-pass { border: 2px solid var(--pass); border-radius: 50%; }
+.k-fail { border: 2px solid var(--fail); border-radius: 50%; }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 16px; margin-top: 22px; }
+.stat { display: grid; gap: 6px; align-content: start; padding-top: 12px; border-top: 1px solid var(--line-strong); }
+.stat-v { font-family: var(--serif); font-size: clamp(36px, 3.4vw, 54px); line-height: 1; letter-spacing: -0.03em; white-space: nowrap; }
+.stat-v .of { font-size: max(16px, .42em); color: var(--muted); margin-left: .08em; letter-spacing: 0; }
+.stat-l { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; }
+.stat.pass .stat-l::before, .stat.fail .stat-l::before { content: ""; width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.stat.pass .stat-l::before { background: var(--pass); }
+.stat.fail .stat-l::before { background: var(--fail); }
+.stat-n { font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.odo { display: inline-flex; align-items: flex-start; }
+.odo__col { display: inline-block; height: 1em; line-height: 1em; overflow: hidden; }
+.odo__strip { display: block; transform: translateY(calc(var(--n, 0) * -1em)); transition: transform var(--odur, 1.8s) var(--expo) var(--odel, 0s); }
+.odo__strip > span { display: block; height: 1em; text-align: center; }
+.odo__sep { display: inline-block; line-height: 1em; }
+
+/* ---------- After the story: explore, the data, about ---------- */
+.sec { position: relative; margin-top: clamp(96px, 12vw, 170px); padding-top: 18px; border-top: 1px solid var(--line-strong); }
+.sec-head { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(16px, 3vw, 48px); margin-bottom: clamp(28px, 4vw, 48px); }
+.sec-head h2 { font-size: clamp(32px, 3.6vw, 56px); line-height: .98; letter-spacing: -0.045em; }
+.sec-head h2 .serif { letter-spacing: -0.02em; }
+.sec-head .label { display: block; margin-bottom: 14px; }
+.sec-head > p { align-self: end; font-size: 17px; line-height: 1.6; color: var(--ink-2); max-width: 60ch; }
+.xs { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line-strong); }
+/* Under the pointer a plate sweeps up from the row's foot to the screen's edges; once it has
+   landed the row's own background holds the same ink, so the hover state is solid. */
+.x { position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) auto; gap: 8px 24px;
+  align-items: center; margin: 0 calc(var(--gutter) * -1); padding: clamp(14px, 1.6vw, 22px) var(--gutter);
+  border-bottom: 1px solid var(--line); transition: color .45s var(--expo), background-color 0s; }
+.x::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--fg);
+  transform: scaleY(0); transform-origin: 50% 100%; transition: transform .6s var(--expo); }
+.x h3 { font-size: clamp(28px, 3.4vw, 52px); line-height: 1; letter-spacing: -0.05em; }
+/* The description is the row's ink, lighter: grey on black at rest, dark grey on the plate (both above 4.5:1). */
+.x p { font-size: 15px; color: color-mix(in srgb, currentColor 62%, transparent); }
+.x-a { display: inline-flex; align-items: center; gap: 8px; font: 11px/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; }
+.x-a::after { content: ""; position: absolute; inset: 0; }
+.x-a:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+.x-a .ico { transition: transform .6s var(--expo); }
+@media (hover: hover) {
+  .x:hover { color: var(--bg); background-color: var(--fg); transition: color .45s var(--expo), background-color 0s .55s; }
+  .x:hover::before { transform: scaleY(1); }
+  .x:hover .x-a .ico { transform: rotate(45deg); }
+}
+main > .wrap > .prov { margin-top: clamp(80px, 10vw, 140px); }
+.prov-head h2, .about h2 { font-weight: 500; letter-spacing: -0.02em; }
+.about { display: grid; gap: 10px; max-width: 80ch; padding-top: 32px; font-size: 14.5px; color: var(--ink-2); }
+.about h2 { font-size: 18px; color: var(--fg); }
+.foot { margin-top: clamp(80px, 10vw, 140px); padding: 24px var(--gutter) 72px; border-top: 1px solid var(--line-strong); }
+.foot-in { max-width: 1600px; margin: 0 auto; display: grid; gap: 18px; }
+.foot-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
+.foot p { font-size: 14px; color: var(--ink-2); max-width: 90ch; }
+.foot p a { text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+.foot .legal { font-size: 12px; color: var(--muted); max-width: 120ch; padding-top: 16px; border-top: 1px solid var(--line); }
+.foot .legal a { color: inherit; }
+
+/* ---------- Status line: where you are, and how far down (decoration; hidden from screen readers) ---------- */
+.status { display: none; position: fixed; inset: auto 0 0 0; z-index: 45; padding: 18px var(--gutter) 14px; pointer-events: none;
+  background: linear-gradient(transparent, var(--bg) 55%); }
+.status__row { display: flex; justify-content: space-between; gap: 16px; padding-bottom: 8px; }
+.status__track { display: block; height: 1px; background: var(--line-strong); overflow: hidden; }
+.status__fill { display: block; height: 1px; background: var(--fg); transform: scaleX(0); transform-origin: left; }
+@media (min-width: 1000px) and (min-height: 640px) { html.js .status { display: block; } }
+
+/* ---------- Short screens, scenes pinned: tighter type so each scene fits ---------- */
+@media (min-width: 1000px) and (max-height: 860px) {
+  .lock { gap: 12px; }
+  .lock h2 { font-size: clamp(30px, 3.2vw, 46px); }
+  .lead { font-size: 15.5px; line-height: 1.55; }
+  .fhir { font-size: 11.5px; line-height: 1.55; padding: 8px 0 10px; }
+  .maps li { padding: 5px 0 6px; }
+  .chips { gap: 10px; }
+  .chip { padding: 8px 10px; }
+  .rf-stage { margin-top: 32px; gap: 14px; }
+  .rrs { margin-top: 40px; }
+}
+
+/* ---------- Without JavaScript: no controls that cannot work, no empty drawing ---------- */
+html:not(.js) .switch, html:not(.js) .invert-btn, html:not(.js) .field, html:not(.js) .legend, html:not(.js) .track { display: none; }
+
+/* ---------- Motion off: everything at rest, in its final state ---------- */
+html.motion-off *, html.motion-off *::before, html.motion-off *::after { animation: none !important; transition: none !important; }
+
+/* ---------- Narrower screens: the scenes stack and play once each ---------- */
+@media (max-width: 999px) {
+  .stage { grid-template-columns: minmax(0, 1fr); gap: 36px; }
+  .hero__row, .sec-head { grid-template-columns: minmax(0, 1fr); }
+  .hero { min-height: 0; }
+  .cap { position: static; margin-bottom: 10px; }
+}
+@media (max-width: 760px) {
+  .tx { grid-template-columns: minmax(0, 1fr); gap: 48px; }
+  .rrs, .gates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rrs > :nth-child(3), .gates > :nth-child(3) { padding-left: 0; border-left: 0; }
+  .rrs > :nth-child(n + 3), .gates > :nth-child(n + 3) { border-top: 1px solid var(--line); margin-top: 14px; }
+  .x { grid-template-columns: minmax(0, 1fr) auto; }
+  .x p { grid-column: 1; grid-row: 2; }
+  .x .x-a { grid-column: 2; grid-row: 1 / span 2; }
+}
+@media (max-width: 560px) {
+  .topbar .live { display: none; }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .btn { width: 100%; justify-content: center; }
+  .track { display: none; }
+  .gates { grid-template-columns: minmax(0, 1fr); }
+  .gates > * { padding-left: 0 !important; border-left: 0 !important; }
+  .gates > * + * { border-top: 1px solid var(--line); margin-top: 0; padding-top: 14px; }
+}
+@media print { .grain, .topbar, .topfade, .status { display: none !important; } html.pin .scene { height: auto; } }
+__PROVENANCE_CSS__
+.prov-table { border-color: var(--line-strong); }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="grain" aria-hidden="true"></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-star" viewBox="0 0 12 12"><path d="M6 0v12M.8 3l10.4 6M.8 9l10.4-6" stroke="currentColor" stroke-width="1.2" fill="none"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 14 14"><path d="M3 11 11 3M4.5 3H11v6.5" stroke="currentColor" stroke-width="1.2" fill="none"/></symbol>
+</svg>
+<header class="topbar">
+  <a class="mark" href="#main"><svg aria-hidden="true"><use href="#i-star"/></svg>AU Core Gateway</a>
+  <nav class="secnav" aria-label="On this page"><ul>__NAV__</ul></nav>
+  <div class="topbar__side">
+    <a class="toplink live" href="__LINK_RESULTS__" rel="noopener">Live results<span class="sr"> (on the project site)</span><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+    <button class="switch" id="motion-toggle" type="button" aria-pressed="true"><span class="label">Motion</span><span class="switch__state" id="motion-state">On</span></button>
+    <button class="invert-btn" id="invert" type="button" aria-label="Invert colours" aria-pressed="false"></button>
+  </div>
+</header>
+<div class="topfade" aria-hidden="true"></div>
+__BANNER__
+<main id="main" tabindex="-1">
+  <section class="hero" id="intro" aria-labelledby="h1">
+    <h1 id="h1" class="title"><span class="w">AU</span> <span class="w">Core</span> <span class="w"><span class="serif">Gateway</span></span></h1>
+    <div class="hero__row">
+      <div class="hero__lead">
+        <p class="statement">Lab messages in. Australian standard records out. <span class="serif">Nothing guessed.</span></p>
+        <p class="lede">Follow one pathology message as the gateway reads it, translates it into Australia's national FHIR
+          standard and refuses what it would have to guess. Then watch a whole run checked at once.</p>
+        <div class="cta">
+          <a class="btn primary" href="#read">Follow the message</a>
+          <a class="btn secondary" href="__LINK_RESULTS__" rel="noopener">See the live results<span class="sr"> (on the project site)</span><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        </div>
+        <p class="note">Synthetic data only. Not certified and not for clinical use.</p>
+      </div>
+      <div class="msg" aria-hidden="true">
+        <div class="panel-h"><span class="label">A lab sends</span><span class="label">HL7 v2 · one registration</span></div>
+        <pre id="msg">__MESSAGE__</pre>
+      </div>
+    </div>
+    <div class="cue" aria-hidden="true"><span class="label">Scroll to follow it</span><span class="cue-line"></span></div>
+  </section>
+
+  <section class="scene" id="read" style="--len:2.4" aria-labelledby="read-h">
+    <div class="stage">
+      <div class="lock">
+        <p class="label" data-decode>Read</p>
+        <h2 id="read-h">Every value, <span class="serif">located</span></h2>
+        <p class="lead">The gateway reads the patient line with this lab's own rules and keeps track of exactly where each
+          value sat: which field, which repeat, which component.</p>
+        <span class="sp" aria-hidden="true"><i></i></span>
+      </div>
+      <div class="vis" aria-hidden="true">
+        <p class="cap label" data-cap>Four values located</p>
+        <div class="panel"><div class="panel-h"><span class="label">The patient line</span><span class="label">PID segment</span></div>
+          <p class="hl7" id="read-line">__READ_LINE__</p></div>
+        <svg class="wires" id="read-wires"></svg>
+        <ol class="rrs" id="read-rows">__READ_ROWS__</ol>
+      </div>
+    </div>
+  </section>
+
+  <section class="scene" id="translate" style="--len:2.8" aria-labelledby="translate-h">
+    <div class="stage">
+      <div class="lock">
+        <p class="label" data-decode>Translate</p>
+        <h2 id="translate-h">Into Australia's <span class="serif">standard</span></h2>
+        <p class="lead">Each value lands in the AU Core record the gateway wrote, wired to the HL7 field it came from.</p>
+        <ol class="maps" id="maps" aria-label="Each value and the field it came from">__MAPPINGS__</ol>
+        <p class="small">The gateway's own output on the built-in example <code>__EXAMPLE_FILE__</code>, record
+          <code>__EXAMPLE_RECORD__</code>.</p>
+        <span class="sp" aria-hidden="true"><i></i></span>
+      </div>
+      <div class="vis tx" id="tx" aria-hidden="true">
+        <ol class="chips">__CHIPS__</ol>
+        <svg class="wires" id="tx-wires"></svg>
+        <div class="panel" id="p-fhir"><div class="panel-h"><span class="label">AU Core Patient · excerpt</span><span class="label wide">Written by the gateway</span></div>
+          <pre class="fhir"><code>__FHIR_LINES__</code></pre></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="scene" id="refuse" style="--len:2.4" aria-labelledby="refuse-h">
+    <div class="stage">
+      <div class="lock">
+        <p class="label" data-decode>Refuse</p>
+        <h2 id="refuse-h">Nothing <span class="serif">guessed</span></h2>
+        <p class="lead">This lab wrote a birth date with slashes. It could mean either of two days, so the gateway does not
+          pick one: it reports the field and leaves the value unconverted. Its own finding:</p>
+        __FINDING__
+        <p class="small">From the built-in broken example <code>__REFUSAL_FILE__</code>.</p>
+        <span class="sp" aria-hidden="true"><i></i></span>
+      </div>
+      <div class="vis" aria-hidden="true">
+        <p class="cap label" data-cap>Refused: not converted</p>
+        <div class="panel"><div class="panel-h"><span class="label">What the lab sent</span><span class="label">PID segment</span></div>
+          <p class="hl7" id="refuse-line">__REFUSE_LINE__</p></div>
+        <div class="rf-stage done" id="rf">
+          <span class="rf-val">__REFUSE_VALUE__</span>
+          <p class="rf-reads">__REFUSE_READINGS__</p>
+          <p class="rf-stamp"><span class="mk fail"></span>Not converted</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="scene" id="check" style="--len:2.6" aria-labelledby="check-h">
+    <div class="stage">
+      <div class="lock">
+        <p class="label" data-decode>Check</p>
+        <h2 id="check-h">Four checkpoints, <span class="serif">in order</span></h2>
+        <p class="lead">Messages meet the checks in order, and most go straight through. A planted mistake stops at the
+          check whose job it is to catch it.</p>
+        <span class="sp" aria-hidden="true"><i></i></span>
+      </div>
+      <div class="vis">
+        <div class="track" id="track" aria-hidden="true">
+        </div>
+        <ol class="gates">__GATES__</ol>
+      </div>
+    </div>
+  </section>
+
+  <section class="scene" id="scale" style="--len:2.6" aria-labelledby="scale-h">
+    <div class="stage">
+      <div class="lock">
+        <p class="label" data-decode>Scale</p>
+        <h2 id="scale-h">Then, all of them <span class="serif">at once</span></h2>
+        <p class="lead">__SCALE_LEAD__</p>
+        <span class="sp" aria-hidden="true"><i></i></span>
+      </div>
+      <div class="vis vis-scale">
+        <canvas class="field" id="field" aria-hidden="true"></canvas>
+        <ul class="legend" aria-label="What the dots show">__LEGEND__</ul>
+        <div class="stats" id="figures">__FIGURES__</div>
+      </div>
+    </div>
+  </section>
+
+  <div class="wrap">
+    <section class="sec" id="explore" aria-labelledby="explore-h">
+      <div class="sec-head">
+        <div><p class="label" data-decode>Explore</p>
+          <h2 id="explore-h">The detail behind every <span class="serif">number</span></h2></div>
+        <p>The project site holds the full run, a translator you can try on any message, and a live interface you can break.</p>
+      </div>
+      <ul class="xs">__EXPLORE__</ul>
+    </section>
+
+    <section class="prov" id="data" aria-labelledby="data-h">__PROVENANCE__</section>
+
+    <section class="about" id="about" aria-labelledby="about-h">
+      <h2 id="about-h">About this page</h2>
+      __ABOUT__
+    </section>
+  </div>
+</main>
+<footer class="foot">
+  <div class="foot-in">
+    <div class="foot-top"><span class="label">AU Core Gateway</span><a class="label toplink" href="#main">Back to top ↑</a></div>
+    <p>Turns the HL7 v2 messages a pathology lab sends into Australia's national FHIR standard, AU Core, and has HL7's official
+      validator check the result. Synthetic data only. Not certified and not for clinical use. Do not run real patient data
+      through this project. <a href="__REPO__" rel="noopener">Source code<span class="sr"> (on GitHub)</span><span aria-hidden="true"> ↗</span></a></p>
+    <p class="legal">__LEGAL__</p>
+  </div>
+</footer>
+<div class="status" id="status" aria-hidden="true">
+  <div class="status__row label"><span><span id="status-i">//00</span> — <span id="status-name">AU Core Gateway</span></span><span>AU Core __AU_CORE__</span></div>
+  <span class="status__track"><span class="status__fill" id="status-fill"></span></span>
+</div>
+<script type="application/json" id="scene-data">__SCENE_DATA__</script>
+<script src="assets/vendor/lenis.min.js"></script>
+<script>
+(() => {
+  "use strict";
+  const root = document.documentElement;
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+  const seg = (p, a, b) => clamp((p - a) / (b - a));
+  const DATA = JSON.parse($("#scene-data").textContent);
+
+  // ---------- Motion: on unless the device asks for less or the visitor switched it off ----------
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+  let stored = null;
+  try { stored = localStorage.getItem("gw-showcase-motion"); } catch (e) { /* storage unavailable */ }
+  let motion = stored ? stored === "on" : !reduce.matches;
+  const startMotion = motion;
+  root.classList.toggle("motion-off", !motion);
+  const btn = $("#motion-toggle"), state = $("#motion-state");
+  // Scenes pin and follow the scroll only where there is room; elsewhere each plays once.
+  const roomy = matchMedia("(min-width: 1000px) and (min-height: 640px)");
+
+  // ---------- Smooth scroll (Lenis), only while motion is on ----------
+  let lenis = null, rafId = 0;
+  const startLenis = () => {
+    if (lenis || typeof window.Lenis !== "function") return;
+    lenis = new window.Lenis({ lerp: 0.1 });
+    const raf = (t) => { if (!lenis) return; lenis.raf(t); rafId = requestAnimationFrame(raf); };
+    rafId = requestAnimationFrame(raf);
+  };
+  const stopLenis = () => { if (!lenis) return; cancelAnimationFrame(rafId); lenis.destroy(); lenis = null; };
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest('a[href^="#"]');
+    if (!a || !lenis || a.classList.contains("skip")) return;
+    const el = document.getElementById(a.getAttribute("href").slice(1));
+    if (!el) return;
+    e.preventDefault();
+    lenis.scrollTo(el, { offset: el.classList.contains("scene") ? 0 : -72 });
+    // As a native jump would: the next Tab continues from the section, not from the header.
+    if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+    el.focus({ preventScroll: true });
+    history.pushState(null, "", a.getAttribute("href"));
+  });
+
+  // ---------- Decoding labels: glyphs cycle, then settle left to right ----------
+  const GLYPHS = "─│┼┤├┬┴░▒/\\#*<>01";
+  $$("[data-decode]").forEach((el) => {
+    const text = el.textContent.replace(/\s+/g, " ").trim();
+    const vis = document.createElement("span"); vis.className = "dec"; vis.setAttribute("aria-hidden", "true");
+    while (el.firstChild) vis.appendChild(el.firstChild);
+    const sr = document.createElement("span"); sr.className = "sr"; sr.textContent = text;
+    el.append(vis, sr);
+  });
+  const decode = (el, dur = 700) => {
+    if (!motion || !el) return;
+    const nodes = [];
+    const walk = (n) => n.childNodes.forEach((c) => (c.nodeType === 3 ? c.nodeValue.trim() && nodes.push(c)
+      : c.classList && c.classList.contains("sr") ? null : walk(c)));
+    walk(el);
+    if (!nodes.length) return;
+    const token = (el._dec = (el._dec || 0) + 1);
+    const orig = nodes.map((n) => n._orig || (n._orig = n.nodeValue));
+    const total = orig.reduce((s, t) => s + t.length, 0), t0 = performance.now();
+    const settle = () => nodes.forEach((n, j) => { n.nodeValue = orig[j]; n._orig = null; });
+    const frame = (t) => {
+      if (el._dec !== token) return;
+      const p = Math.min(1, (t - t0) / dur), settled = Math.floor(p * (total + 6)) - 6;
+      if (!motion) return settle();
+      let k = 0;
+      nodes.forEach((n, j) => {
+        n.nodeValue = [...orig[j]].map((c) => { const i = k++; return c === " " || i < settled ? c : GLYPHS[(Math.random() * GLYPHS.length) | 0]; }).join("");
+      });
+      if (p < 1) requestAnimationFrame(frame); else settle();
+    };
+    requestAnimationFrame(frame);
+  };
+
+  // ---------- Rolling digits ----------
+  const fmt = (n) => Math.round(n).toLocaleString("en-AU");
+  const odoBuild = (el) => {
+    const v = fmt(+el.dataset.to);
+    el.textContent = ""; el.classList.add("odo");
+    [...v].forEach((ch) => {
+      if (!/\d/.test(ch)) { const s = document.createElement("span"); s.className = "odo__sep"; s.textContent = ch; el.appendChild(s); return; }
+      const col = document.createElement("span"); col.className = "odo__col";
+      const strip = document.createElement("span"); strip.className = "odo__strip";
+      for (let r = 0; r < 3; r++) for (let d = 0; d < 10; d++) { const s = document.createElement("span"); s.textContent = d; strip.appendChild(s); }
+      col.appendChild(strip); el.appendChild(col);
+    });
+  };
+  const odoRoll = (el) => {
+    const strips = $$(".odo__strip", el), digits = [...fmt(+el.dataset.to)].filter((c) => /\d/.test(c));
+    strips.forEach((s, i) => {
+      const fromRight = strips.length - 1 - i;
+      s.style.setProperty("--odur", (1.5 + fromRight * 0.18) + "s");
+      s.style.setProperty("--odel", (i * 0.06) + "s");
+      s.style.setProperty("--n", (fromRight >= 1 ? 10 : 20) + +digits[i]);
+    });
+  };
+  const odoPlain = (el) => { el.classList.remove("odo"); el.textContent = fmt(+el.dataset.to); };
+
+  // ---------- Wires: a curve per value, drawn along its length ----------
+  const NS = "http://www.w3.org/2000/svg";
+  const mkPath = (svg) => { const p = document.createElementNS(NS, "path"); p.setAttribute("pathLength", "1"); svg.appendChild(p); return p; };
+  const curve = (x1, y1, x2, y2, down) => {
+    if (down) { const m = (y2 - y1) / 2; return `M${x1} ${y1} C${x1} ${y1 + m} ${x2} ${y2 - m} ${x2} ${y2}`; }
+    const m = (x2 - x1) / 2; return `M${x1} ${y1} C${x1 + m} ${y1} ${x2 - m} ${y2} ${x2} ${y2}`;
+  };
+
+  // ---------- The scenes. Each draws itself from p, 0 (start) to 1 (finished). ----------
+  const scenes = [];
+  const scene = (id, s) => { const el = document.getElementById(id); if (!el) return; Object.assign(s, { el, p: -1, tp: 0, sp: $(".sp i", el) }); scenes.push(s); };
+
+  // Read: a cursor runs the separators, then each traced value lifts into its field.
+  (() => {
+    const line = $("#read-line"), seps = $$(".sep", line), rows = $$("#read-rows .rr"), svg = $("#read-wires");
+    const cap = $("#read [data-cap]"), field = (k) => $(`.f[data-k="${k}"]`, line);
+    const paths = rows.map(() => mkPath(svg));
+    scene("read", {
+      measure() {
+        const box = svg.getBoundingClientRect();
+        rows.forEach((row, i) => {
+          const f = field(row.dataset.k).getClientRects()[0], r = row.getBoundingClientRect();
+          if (!f) return;
+          paths[i].setAttribute("d", curve(f.left + Math.min(f.width, 80) / 2 - box.left, f.bottom - box.top + 3, r.left + 2 - box.left, r.top - box.top, true));
+        });
+      },
+      render(p) {
+        const lit = Math.round(seg(p, 0, 0.3) * seps.length);
+        seps.forEach((s, i) => s.classList.toggle("lit", i < lit && p < 1));
+        let cur = -1;
+        rows.forEach((row, i) => {
+          const a = 0.32 + i * 0.15, t = seg(p, a, a + 0.12), f = field(row.dataset.k);
+          row.style.clipPath = t >= 1 ? "" : `inset(0 ${(1 - t) * 100}% -4px 0)`;
+          const on = p >= a && p < a + 0.15 && p < 0.95;
+          if (on) cur = i;
+          f.classList.toggle("on", t > 0); f.classList.toggle("cur", on); row.classList.toggle("cur", on);
+          paths[i].style.strokeDashoffset = 1 - t;
+          paths[i].classList.toggle("rest", p >= 0.95);
+        });
+        const say = p < 0.3 ? "Reading the line" : cur >= 0 ? `Located ${rows[cur].querySelector(".rr-at").textContent}` : "Four values located";
+        if (cap.textContent !== say) cap.textContent = say;
+      },
+    });
+  })();
+
+  // Translate: one value at a time travels into the record, then all of them rest.
+  (() => {
+    const tx = $("#tx"), svg = $("#tx-wires"), chips = $$(".chip", tx);
+    const line = (k) => $(`.jl[data-k="${k}"]`, tx), map = (k) => $(`#maps li[data-k="${k}"]`);
+    const paths = chips.map(() => mkPath(svg));
+    scene("translate", {
+      measure() {
+        const box = svg.getBoundingClientRect(), fhir = $("#p-fhir").getBoundingClientRect();
+        chips.forEach((c, i) => {
+          const a = c.getBoundingClientRect(), l = line(c.dataset.k).getBoundingClientRect();
+          const down = fhir.left < a.right - 1;      // stacked: the record sits under the values
+          paths[i].setAttribute("d", down
+            ? curve(a.left + a.width / 2 - box.left, a.bottom - box.top, l.left + 40 - box.left, fhir.top - box.top, true)
+            : curve(a.right - box.left, a.top + a.height / 2 - box.top, fhir.left - box.left, l.top + l.height / 2 - box.top, false));
+        });
+      },
+      render(p) {
+        chips.forEach((c, i) => {
+          const k = c.dataset.k, a = 0.04 + i * 0.21, t = seg(p, a, a + 0.12), cur = p >= a && p < a + 0.21 && p < 0.9;
+          [c, line(k), map(k)].forEach((el) => { el.classList.toggle("on", t > 0); el.classList.toggle("cur", cur); });
+          paths[i].style.strokeDashoffset = 1 - t;
+          paths[i].classList.toggle("rest", p >= 0.9);
+        });
+      },
+    });
+  })();
+
+  // Refuse: the value appears, flips between the two days it could be, then is stamped.
+  (() => {
+    const xf = $("#refuse-line .xf"), rf = $("#rf"), val = $(".rf-val", rf), reads = $$(".rd", rf), stamp = $(".rf-stamp", rf);
+    const cap = $("#refuse [data-cap]");
+    scene("refuse", {
+      render(p) {
+        xf.classList.toggle("on", p > 0.02);
+        const v = seg(p, 0.02, 0.16);
+        val.style.clipPath = v >= 1 ? "" : `inset(-10% ${(1 - v) * 100}% -10% 0)`;
+        const asking = p >= 0.2 && p < 0.62, flip = Math.floor((p - 0.2) / 0.06) % 2;
+        reads.forEach((r, i) => r.classList.toggle("on", asking && flip === i));
+        const done = p >= 0.62 || (!reads.length && p >= 0.3);
+        rf.classList.toggle("done", done);
+        const s = seg(p, 0.62, 0.7);
+        stamp.style.clipPath = done ? (s >= 1 ? "" : `inset(-20% ${(1 - s) * 100}% -20% 0)`) : "inset(0 100% 0 0)";
+        stamp.style.transform = done && s < 1 ? `scale(${1 + (1 - s) * 0.25})` : "";
+        const say = p < 0.2 ? "The birth date, as sent" : !done ? "Which day is it?" : "Refused: not converted";
+        if (cap.textContent !== say) cap.textContent = say;
+      },
+    });
+  })();
+
+  // Check: a stream of messages runs the four gates; the planted mistakes stop at theirs.
+  (() => {
+    const track = $("#track"), N = 16, GAP = 0.085, gates = DATA.gates || 4;
+    const nodes = Array.from({ length: gates }, (_, g) => {
+      const n = document.createElement("span"); n.className = "node"; n.style.left = ((g + 0.5) / gates * 100) + "%"; track.appendChild(n); return n;
+    });
+    const slots = [2, 6, 10, 13];
+    const packets = Array.from({ length: N }, (_, i) => {
+      const el = document.createElement("span"); el.className = "pk"; track.appendChild(el);
+      const s = slots.indexOf(i);
+      return { el, stop: s >= 0 && s < DATA.stops.length ? DATA.stops[s] : null };
+    });
+    let W = 0;
+    const gx = (g) => (g + 0.5) / gates;
+    scene("check", {
+      measure() { W = track.clientWidth; },
+      render(p) {
+        const hit = new Set();
+        packets.forEach((pk, i) => {
+          let x = p * (1 + N * GAP) - i * GAP, stopped = false;
+          if (pk.stop !== null && x >= gx(pk.stop)) { x = gx(pk.stop); stopped = true; hit.add(pk.stop); }
+          pk.el.classList.toggle("shown", stopped || (x > 0 && x < 1));
+          pk.el.classList.toggle("stopped", stopped);
+          pk.el.style.transform = `translateX(${clamp(x) * W}px)`;
+        });
+        nodes.forEach((n, g) => n.classList.toggle("hit", hit.has(g)));
+      },
+    });
+  })();
+
+  // Scale: one dot per record; a wave checks them, and the planted mistakes ring.
+  (() => {
+    const cv = $("#field"), D = DATA.dots;
+    if (!D) { cv.hidden = true; $("#scale .legend").hidden = true; return; }
+    const N = D.clean + D.planted;
+    // A fixed scatter (decoration): which dot is which kind never changes between visits.
+    let seed = 7;
+    const rnd = () => { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const order = Array.from({ length: N }, (_, i) => i);
+    for (let i = N - 1; i > 0; i--) { const j = (rnd() * (i + 1)) | 0; [order[i], order[j]] = [order[j], order[i]]; }
+    const kind = new Uint8Array(N);       // 0 untouched, 1 false alarm, 2 planted and caught, 3 planted and missed
+    order.forEach((cell, i) => { kind[cell] = i < D.caught ? 2 : i < D.planted ? 3 : i < D.planted + D.alarms ? 1 : 0; });
+    let cols = 1, rows = 1, cell = 1, w = 0, h = 0, dpr = 1, ox = 0, oy = 0;
+    const before = document.createElement("canvas"), after = document.createElement("canvas");
+    const paint = (c, checked) => {
+      const cs = getComputedStyle(root), col = (v) => cs.getPropertyValue(v).trim();
+      c.width = cv.width; c.height = cv.height;
+      const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const size = Math.max(1, cell * 0.5), at = (i) => [ox + (i % cols) * cell, oy + ((i / cols) | 0) * cell];
+      const fill = (color, test) => { g.fillStyle = color; for (let i = 0; i < N; i++) if (test(kind[i])) { const [x, y] = at(i); g.fillRect(x, y, size, size); } };
+      if (!checked) return fill(col("--line-strong"), () => true);
+      fill(col("--fg"), (k) => k === 0); fill(col("--fail"), (k) => k === 1);
+      // Dense: a ring wider than its cell so it shows among thousands. Sparse: a ring around the dot.
+      const ring = cell >= 8 ? size * 0.85 + 2 : cell * 1.4;
+      g.lineWidth = cell >= 8 ? 1.5 : Math.max(1, cell * 0.25);
+      [[col("--pass"), 2], [col("--fail"), 3]].forEach(([color, k]) => {
+        g.strokeStyle = color; g.beginPath();
+        for (let i = 0; i < N; i++) if (kind[i] === k) { const [x, y] = at(i); g.moveTo(x + size / 2 + ring, y + size / 2); g.arc(x + size / 2, y + size / 2, ring, 0, Math.PI * 2); }
+        g.stroke();
+      });
+    };
+    scene("scale", {
+      measure() {
+        dpr = Math.min(2, devicePixelRatio || 1); w = cv.clientWidth; h = cv.clientHeight;
+        cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+        cols = Math.max(1, Math.ceil(Math.sqrt(N * w / Math.max(1, h)))); rows = Math.ceil(N / cols);
+        cell = Math.min(w / cols, h / rows, 34);          // a few records stay small dots, not tiles
+        ox = (w - cols * cell) / 2; oy = (h - rows * cell) / 2;
+        if (w) { paint(before, false); paint(after, true); }
+      },
+      render(p) {
+        if (!w) return;
+        const ctx = cv.getContext("2d"), X = Math.round((ox + Math.min(cols, p * (cols + 6)) * cell) * dpr), W = cv.width, H = cv.height;
+        ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H);
+        if (X > 0) ctx.drawImage(after, 0, 0, Math.min(X, W), H, 0, 0, Math.min(X, W), H);
+        if (X < W) ctx.drawImage(before, X, 0, W - X, H, X, 0, W - X, H);
+        if (p > 0 && p < 1) { ctx.fillStyle = getComputedStyle(root).getPropertyValue("--fg"); ctx.fillRect(X, oy * dpr, Math.max(1, dpr), rows * cell * dpr); }
+      },
+    });
+  })();
+
+  // ---------- Driving the scenes: the scroll where they pin, time where they don't ----------
+  const chapters = $$(".secnav a").map((a) => ({ a, el: document.getElementById(a.getAttribute("href").slice(1)), name: a.textContent.trim() }))
+    .filter((c) => c.el);
+  let pinned = false;
+  const update = () => {
+    scenes.forEach((s) => {
+      let p = 1;
+      if (motion && pinned && !s.loose) p = clamp((scrollY - s.top) / Math.max(1, s.h - innerHeight));
+      else if (motion) p = s.tp;
+      if (p === s.p) return;
+      s.p = p; s.render(p);
+      if (s.sp) s.sp.style.setProperty("--p", p);
+    });
+  };
+  const pageTop = (el) => el.getBoundingClientRect().top + scrollY;
+  const blocks = () => [$(".hero"), ...scenes.map((s) => s.el), ...$$("main > .wrap > section"), $(".foot")];
+  let blockCache = [], here = null;
+  const measure = () => {
+    blockCache = blocks().map((el) => ({ el, top: pageTop(el), h: el.offsetHeight }));
+    scenes.forEach((s) => { s.top = pageTop(s.el); s.h = s.el.offsetHeight; });
+    chapters.forEach((c) => { c.top = pageTop(c.el); });
+    scenes.forEach((s) => s.measure && s.measure()); scenes.forEach((s) => { s.p = -1; }); update();
+  };
+  // Where you are, as a block of the page and how far through it, so a layout change can keep it.
+  // Taken on every scroll from positions measured beforehand: by the time a resize is heard the
+  // browser has already reflowed the page, so measuring then would find the wrong place.
+  const place = () => {
+    if (!blockCache.length) return null;
+    const y = scrollY, b = blockCache.filter((c) => c.top <= y + 1).pop() || blockCache[0];
+    return { el: b.el, f: (y - b.top) / Math.max(1, b.h) };
+  };
+  let laidOut = false;
+  const layout = () => {
+    const was = laidOut ? here : null;
+    pinned = motion && roomy.matches;
+    root.classList.toggle("pin", pinned);
+    // A pinned scene must fit the screen; one that doesn't scrolls past and plays once instead.
+    scenes.forEach((s) => { s.el.classList.remove("loose"); s.loose = false; });
+    if (pinned) scenes.forEach((s) => {
+      const st = s.el.querySelector(".stage"), cs = getComputedStyle(st);
+      // scrollHeight: the content's own height (the field of dots counts at its smallest); a caption sits 28px above.
+      const tallest = Math.max(...[...st.children].map((k) => k.scrollHeight + (k.querySelector(".cap") ? 28 : 0)));
+      s.loose = tallest + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) > innerHeight + 1;
+    });
+    scenes.forEach((s) => s.el.classList.toggle("loose", s.loose));
+    // Scenes already reached that are now timed (not scrubbed) show finished rather than replaying.
+    scenes.forEach((s) => { if (s.arrived && (!pinned || s.loose)) s.tp = 1; });
+    if (was) {
+      const y = pageTop(was.el) + was.f * was.el.offsetHeight;
+      window.scrollTo(0, y);
+      // Lenis still holds the old page height until it next measures; measure now, or it clamps y to it.
+      if (lenis) { lenis.resize(); lenis.scrollTo(y, { immediate: true, force: true }); }
+    }
+    laidOut = true;
+    measure();
+    here = place();
+  };
+  const playScene = (s) => {
+    if (s.playing || s.tp >= 1) return;
+    s.playing = true;
+    const t0 = performance.now(), dur = 3400;
+    const step = (t) => { s.tp = motion ? clamp((t - t0) / dur) : 1; update(); if (s.tp < 1) requestAnimationFrame(step); else s.playing = false; };
+    requestAnimationFrame(step);
+  };
+
+  // ---------- The opening: letters rise, the hairline draws, the message types itself in ----------
+  const hero = $(".hero"), h1 = $("#h1"), msgLines = $$("#msg .ml");
+  if (startMotion) {
+    const sr = document.createElement("span"); sr.className = "sr"; sr.textContent = h1.textContent.replace(/\s+/g, " ").trim();
+    let n = 0;
+    $$(".w", h1).forEach((w) => {
+      const target = w.querySelector(".serif") || w, txt = target.textContent;
+      target.textContent = "";
+      [...txt].forEach((c) => { const s = document.createElement("span"); s.className = "ch"; s.textContent = c; s.style.transitionDelay = (0.1 + n++ * 0.04) + "s"; target.appendChild(s); });
+      w.setAttribute("aria-hidden", "true");
+    });
+    h1.appendChild(sr);
+    msgLines.forEach((l) => { l.textContent = ""; });
+  }
+  const finishMessage = () => { msgLines.forEach((l) => { l.textContent = l.dataset.t; l.classList.remove("typing"); }); const pid = $("#msg .pid"); if (pid) pid.classList.add("on"); };
+  const typeMessage = () => {
+    if (!motion) return finishMessage();
+    const total = msgLines.reduce((s, l) => s + l.dataset.t.length, 0), t0 = performance.now(), dur = 1900;
+    const step = (t) => {
+      if (!motion) return finishMessage();
+      let left = Math.floor(clamp((t - t0) / dur) * total);
+      msgLines.forEach((l) => { const s = l.dataset.t, k = Math.min(s.length, Math.max(0, left)); l.textContent = s.slice(0, k); l.classList.toggle("typing", k > 0 && k < s.length); left -= s.length; });
+      if (t - t0 < dur) requestAnimationFrame(step); else setTimeout(finishMessage, 250);
+    };
+    requestAnimationFrame(step);
+  };
+  let lifted = false;
+  const lift = () => { if (lifted) return; lifted = true; hero.classList.add("is-ready"); setTimeout(typeMessage, 500); };
+  if (document.fonts) document.fonts.ready.then(() => requestAnimationFrame(lift));
+  setTimeout(lift, 900);
+
+  // ---------- Scenes arrive: labels decode, figures roll, and (unpinned) each plays once ----------
+  if (startMotion) {
+    scenes.forEach((s) => s.el.classList.add("pre"));
+    $$("#figures .count").forEach(odoBuild);
+  }
+  const arrive = (el) => {
+    el.classList.remove("pre");
+    $$("[data-decode]", el).forEach((d) => decode(d));
+    $$(".count", el).forEach((c) => (motion && c.classList.contains("odo") ? odoRoll(c) : odoPlain(c)));
+    const s = scenes.find((x) => x.el === el);
+    if (s) s.arrived = true;
+    if (s && motion && (!pinned || s.loose)) playScene(s);
+  };
+  const watched = [...scenes.map((s) => s.el), $("#explore")];
+  if ("IntersectionObserver" in window) {
+    const io = new IntersectionObserver((entries) => entries.forEach((e) => { if (e.isIntersecting) { arrive(e.target); io.unobserve(e.target); } }), { threshold: 0, rootMargin: "0px 0px -20% 0px" });
+    watched.forEach((el) => io.observe(el));
+  } else {
+    watched.forEach(arrive);
+  }
+
+  // ---------- The top bar's fade, the section you're in, and the status line ----------
+  const sIdx = $("#status-i"), sName = $("#status-name"), sFill = $("#status-fill");
+  let last = -2, ticking = false;
+  const onScroll = () => {
+    ticking = false;
+    const y = scrollY, max = root.scrollHeight - innerHeight;
+    root.classList.toggle("is-scrolled", y > 8);
+    here = place();
+    sFill.style.transform = `scaleX(${max > 0 ? Math.min(1, y / max) : 0})`;
+    update();
+    let cur = -1;
+    chapters.forEach((c, i) => { if (c.top - y < innerHeight * 0.45) cur = i; });
+    if (cur === last) return;
+    last = cur;
+    chapters.forEach((c, i) => (i === cur ? c.a.setAttribute("aria-current", "true") : c.a.removeAttribute("aria-current")));
+    sIdx.textContent = "//" + String(cur + 1).padStart(2, "0");
+    sName.textContent = cur >= 0 ? chapters[cur].name : "AU Core Gateway";
+  };
+  addEventListener("scroll", () => { if (!ticking) { ticking = true; requestAnimationFrame(onScroll); } }, { passive: true });
+  let rz = 0;
+  addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(layout, 120); });
+  roomy.addEventListener("change", layout);
+
+  // ---------- Invert: a circle opens from the button ----------
+  const themeMeta = document.querySelector('meta[name="theme-color"]'), invert = $("#invert");
+  const syncTheme = () => {
+    const light = root.dataset.theme === "invert";
+    themeMeta.setAttribute("content", light ? "#f4f4f2" : "#050505");
+    invert.setAttribute("aria-pressed", String(light));
+  };
+  const applyTheme = () => {
+    const next = root.dataset.theme === "invert" ? "" : "invert";
+    if (next) root.dataset.theme = next; else delete root.dataset.theme;
+    try { localStorage.setItem("gw-showcase-theme", next); } catch (e) { /* storage unavailable */ }
+    syncTheme(); measure();
+  };
+  invert.addEventListener("click", (e) => {
+    if (!document.startViewTransition || !motion) return applyTheme();
+    const r = e.currentTarget.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const rad = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    const vt = document.startViewTransition(applyTheme);
+    vt.ready.then(() => root.animate(
+      { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${rad}px at ${x}px ${y}px)`] },
+      { duration: 900, easing: "cubic-bezier(0.76, 0, 0.24, 1)", pseudoElement: "::view-transition-new(root)" }));
+  });
+  syncTheme();
+
+  // ---------- Apply the motion setting ----------
+  const apply = () => {
+    root.classList.toggle("motion-off", !motion);
+    btn.setAttribute("aria-pressed", String(motion));
+    state.textContent = motion ? "On" : "Off";
+    if (motion) startLenis();
+    else {
+      stopLenis();
+      scenes.forEach((s) => { s.el.classList.remove("pre"); s.tp = 1; });
+      $$(".count.odo").forEach(odoPlain);
+      hero.classList.add("is-ready"); finishMessage();
+    }
+    layout();
+  };
+  btn.addEventListener("click", () => {
+    motion = !motion; btn.dataset.toggled = "1";
+    try { localStorage.setItem("gw-showcase-motion", motion ? "on" : "off"); } catch (e) { /* storage unavailable */ }
+    apply();
+  });
+  apply();
+  if (document.fonts) document.fonts.ready.then(layout);
+  onScroll();
+})();
+</script>
+</body>
+</html>

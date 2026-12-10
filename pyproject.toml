@@ -23,6 +23,7 @@ include = ["gateway*"]
 "gateway" = ["hl7_names.json"]
 "gateway.inspector" = ["page.html"]
 "gateway.dashboard" = ["template.html"]
+"gateway.showcase" = ["page.html", "assets/*/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

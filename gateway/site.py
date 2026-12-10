@@ -1,8 +1,10 @@
 """The site's shared layout: one header, one "on this page" bar and one footer for every page.
 
-Both pages (the dashboard, gateway/dashboard/template.html, and the Message Inspector,
-gateway/inspector/page.html) take their header, footer, layout styles and navigation script
-from here, so the site reads as one site and the two can never drift apart:
+Every page of the project site (the dashboard, gateway/dashboard/template.html; the Message
+Inspector, gateway/inspector/page.html; and the Interface Monitor, gateway/monitor/page.html) takes
+its header, footer, layout styles and navigation script from here, so the site reads as one site
+and the pages can never drift apart. The Showcase (gateway/showcase/) is the one exception: an
+immersive tour with its own look, published on its own and linked from here as SHOWCASE_URL.
 
   - Site header (sticky): the brand, which goes home, and the site's pages. The current page is
     marked (aria-current="page"); links that leave the site say so (↗ and a hidden label).
@@ -34,8 +36,17 @@ PAGES = [
     ("inspector", "Message Inspector", SITE_URL + "inspector/"),
     ("monitor", "Interface Monitor", SITE_URL + "monitor/"),
 ]
+# The Showcase: built by CI next to this site (site/showcase/); Cloudflare Workers serves a verified
+# copy of one such build (showcase-live/) at SHOWCASE_HOME (wrangler.jsonc names the same address;
+# a test keeps them in step). The page
+# names SHOWCASE_HOME as its canonical address. Point SHOWCASE_URL, the site's link, at it once the
+# first publish is live; until then the link opens the copy built beside this site.
+SHOWCASE_HOME = "https://gateway.dylanchand.com/"
+SHOWCASE_URL = SITE_URL + "showcase/"
+
 # (label, address, where it goes): pages elsewhere, opened from the header and footer.
 ELSEWHERE = [
+    ("Showcase", SHOWCASE_URL, "the project tour"),
     ("Write-up", REPO_URL + "/blob/main/docs/WRITEUP.md", "on GitHub"),
     ("Code", REPO_URL, "on GitHub"),
 ]
