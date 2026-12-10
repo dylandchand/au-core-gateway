@@ -136,7 +136,9 @@ jobs:
 
   scale:
     name: Scale (1,000 Synthea patients, round trip)
-    runs-on: ubuntu-latest
+    # Pinned: its accessibility and keyboard checks use Playwright 1.56 (pyproject.toml), which cannot
+    # install Chromium on ubuntu-latest since that became Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     needs: conformance
     # Pushes to main and manual runs only: it takes several minutes.
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
