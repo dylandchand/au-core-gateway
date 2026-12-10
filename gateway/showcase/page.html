@@ -362,6 +362,7 @@ main > .wrap > .prov { margin-top: clamp(80px, 10vw, 140px); }
 .prov-head h2, .about h2 { font-weight: 500; letter-spacing: -0.02em; }
 .about { display: grid; gap: 10px; max-width: 80ch; padding-top: 32px; font-size: 14.5px; color: var(--ink-2); }
 .about h2 { font-size: 18px; color: var(--fg); }
+.about-run { display: contents; }
 .foot { margin-top: clamp(80px, 10vw, 140px); padding: 24px var(--gutter) 72px; border-top: 1px solid var(--line-strong); }
 .foot-in { max-width: 1600px; margin: 0 auto; display: grid; gap: 18px; }
 .foot-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
@@ -542,7 +543,7 @@ __BANNER__
       <div class="vis">
         <div class="track" id="track" aria-hidden="true">
         </div>
-        <ol class="gates">__GATES__</ol>
+        <ol class="gates" data-live="gates">__GATES__</ol>
       </div>
     </div>
   </section>
@@ -552,13 +553,13 @@ __BANNER__
       <div class="lock">
         <p class="label" data-decode>Scale</p>
         <h2 id="scale-h">Then, all of them <span class="serif">at once</span></h2>
-        <p class="lead">__SCALE_LEAD__</p>
+        <p class="lead" data-live="scale_lead">__SCALE_LEAD__</p>
         <span class="sp" aria-hidden="true"><i></i></span>
       </div>
       <div class="vis vis-scale">
         <canvas class="field" id="field" aria-hidden="true"></canvas>
-        <ul class="legend" aria-label="What the dots show">__LEGEND__</ul>
-        <div class="stats" id="figures">__FIGURES__</div>
+        <ul class="legend" aria-label="What the dots show" data-live="legend">__LEGEND__</ul>
+        <div class="stats" id="figures" data-live="figures">__FIGURES__</div>
       </div>
     </div>
   </section>
@@ -573,11 +574,14 @@ __BANNER__
       <ul class="xs">__EXPLORE__</ul>
     </section>
 
-    <section class="prov" id="data" aria-labelledby="data-h">__PROVENANCE__</section>
+    <section class="prov" id="data" aria-labelledby="data-h" data-live="provenance">__PROVENANCE__</section>
 
     <section class="about" id="about" aria-labelledby="about-h">
       <h2 id="about-h">About this page</h2>
-      __ABOUT__
+      <div class="about-run" data-live="about">__ABOUT__</div>
+      <p>When it opens, the page loads the numbers of the latest checked run from the project site, where only
+        runs on the main code with the official packages are published. Without JavaScript, or if that fails, it
+        shows the run it was built from. Either way the date above is the date of the numbers shown.</p>
     </section>
   </div>
 </main>
@@ -591,20 +595,21 @@ __BANNER__
   </div>
 </footer>
 <div class="status" id="status" aria-hidden="true">
-  <div class="status__row label"><span><span id="status-i">//00</span> — <span id="status-name">AU Core Gateway</span></span><span>AU Core __AU_CORE__</span></div>
+  <div class="status__row label"><span><span id="status-i">//00</span> — <span id="status-name">AU Core Gateway</span></span><span>AU Core <span data-live-text="au_core">__AU_CORE__</span></span></div>
   <span class="status__track"><span class="status__fill" id="status-fill"></span></span>
 </div>
 <script type="application/json" id="scene-data">__SCENE_DATA__</script>
+<script type="application/json" id="live">__LIVE__</script>
 <script src="assets/vendor/lenis.min.js"></script>
 <script>
-(() => {
+(async () => {
   "use strict";
   const root = document.documentElement;
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
   const seg = (p, a, b) => clamp((p - a) / (b - a));
-  const DATA = JSON.parse($("#scene-data").textContent);
+  let DATA = JSON.parse($("#scene-data").textContent);
 
   // ---------- Motion: on unless the device asks for less or the visitor switched it off ----------
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
@@ -703,6 +708,68 @@ __BANNER__
     if (down) { const m = (y2 - y1) / 2; return `M${x1} ${y1} C${x1} ${y1 + m} ${x2} ${y2 - m} ${x2} ${y2}`; }
     const m = (x2 - x1) / 2; return `M${x1} ${y1} C${x1 + m} ${y1} ${x2 - m} ${y2} ${x2} ${y2}`;
   };
+
+  // ---------- The opening: letters rise, the hairline draws, the message types itself in ----------
+  const hero = $(".hero"), h1 = $("#h1"), msgLines = $$("#msg .ml");
+  if (startMotion) {
+    const sr = document.createElement("span"); sr.className = "sr"; sr.textContent = h1.textContent.replace(/\s+/g, " ").trim();
+    let n = 0;
+    $$(".w", h1).forEach((w) => {
+      const target = w.querySelector(".serif") || w, txt = target.textContent;
+      target.textContent = "";
+      [...txt].forEach((c) => { const s = document.createElement("span"); s.className = "ch"; s.textContent = c; s.style.transitionDelay = (0.1 + n++ * 0.04) + "s"; target.appendChild(s); });
+      w.setAttribute("aria-hidden", "true");
+    });
+    h1.appendChild(sr);
+    msgLines.forEach((l) => { l.textContent = ""; });
+  }
+  const finishMessage = () => { msgLines.forEach((l) => { l.textContent = l.dataset.t; l.classList.remove("typing"); }); const pid = $("#msg .pid"); if (pid) pid.classList.add("on"); };
+  const typeMessage = () => {
+    if (!motion) return finishMessage();
+    const total = msgLines.reduce((s, l) => s + l.dataset.t.length, 0), t0 = performance.now(), dur = 1900;
+    const step = (t) => {
+      if (!motion) return finishMessage();
+      let left = Math.floor(clamp((t - t0) / dur) * total);
+      msgLines.forEach((l) => { const s = l.dataset.t, k = Math.min(s.length, Math.max(0, left)); l.textContent = s.slice(0, k); l.classList.toggle("typing", k > 0 && k < s.length); left -= s.length; });
+      if (t - t0 < dur) requestAnimationFrame(step); else setTimeout(finishMessage, 250);
+    };
+    requestAnimationFrame(step);
+  };
+  let lifted = false;
+  const lift = () => { if (lifted) return; lifted = true; hero.classList.add("is-ready"); setTimeout(typeMessage, 500); };
+  if (document.fonts) document.fonts.ready.then(() => requestAnimationFrame(lift));
+  setTimeout(lift, 900);
+
+  // ---------- The latest checked run's numbers, if newer than the ones this page was built with ----------
+  // live.json is published with the project site by CI from main only (no package substitutions).
+  // Its parts were rendered by the same build as this page's; they are placed, never recomputed.
+  // Anything wrong (offline, slow, an older or substituted run, a format this page doesn't know)
+  // and the page keeps its own numbers, which are complete as they stand.
+  const LIVE = JSON.parse($("#live").textContent);
+  const clean = (html) => {
+    const t = document.createElement("template"); t.innerHTML = html;
+    t.content.querySelectorAll("script, style, link, meta, iframe, object, embed, form").forEach((n) => n.remove());
+    t.content.querySelectorAll("*").forEach((el) => [...el.attributes].forEach((at) => {
+      if (/^on/i.test(at.name) || /^\s*javascript:/i.test(at.value)) el.removeAttribute(at.name);
+    }));
+    return t.content;
+  };
+  const loadLive = async () => {
+    if (!LIVE.url || typeof fetch !== "function") return;
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 2500);
+    try {
+      const r = await fetch(LIVE.url, { cache: "no-cache", credentials: "omit", signal: stop.signal });
+      if (!r.ok) return;
+      const d = await r.json();
+      const newer = Date.parse(d.generated) > Date.parse(LIVE.generated);
+      if (d.schema !== LIVE.schema || d.substitutions !== 0 || !newer || !d.html || !d.scene) return;
+      $$("[data-live]").forEach((el) => { const h = d.html[el.dataset.live]; if (typeof h === "string") el.replaceChildren(clean(h)); });
+      $$("[data-live-text]").forEach((el) => { const t = d[el.dataset.liveText]; if (typeof t === "string") el.textContent = t; });
+      DATA = d.scene;
+      root.dataset.live = d.generated;
+    } catch (e) { /* keep this page's own numbers */ } finally { clearTimeout(timer); }
+  };
+  await loadLive();
 
   // ---------- The scenes. Each draws itself from p, 0 (start) to 1 (finished). ----------
   const scenes = [];
@@ -935,37 +1002,6 @@ __BANNER__
     const step = (t) => { s.tp = motion ? clamp((t - t0) / dur) : 1; update(); if (s.tp < 1) requestAnimationFrame(step); else s.playing = false; };
     requestAnimationFrame(step);
   };
-
-  // ---------- The opening: letters rise, the hairline draws, the message types itself in ----------
-  const hero = $(".hero"), h1 = $("#h1"), msgLines = $$("#msg .ml");
-  if (startMotion) {
-    const sr = document.createElement("span"); sr.className = "sr"; sr.textContent = h1.textContent.replace(/\s+/g, " ").trim();
-    let n = 0;
-    $$(".w", h1).forEach((w) => {
-      const target = w.querySelector(".serif") || w, txt = target.textContent;
-      target.textContent = "";
-      [...txt].forEach((c) => { const s = document.createElement("span"); s.className = "ch"; s.textContent = c; s.style.transitionDelay = (0.1 + n++ * 0.04) + "s"; target.appendChild(s); });
-      w.setAttribute("aria-hidden", "true");
-    });
-    h1.appendChild(sr);
-    msgLines.forEach((l) => { l.textContent = ""; });
-  }
-  const finishMessage = () => { msgLines.forEach((l) => { l.textContent = l.dataset.t; l.classList.remove("typing"); }); const pid = $("#msg .pid"); if (pid) pid.classList.add("on"); };
-  const typeMessage = () => {
-    if (!motion) return finishMessage();
-    const total = msgLines.reduce((s, l) => s + l.dataset.t.length, 0), t0 = performance.now(), dur = 1900;
-    const step = (t) => {
-      if (!motion) return finishMessage();
-      let left = Math.floor(clamp((t - t0) / dur) * total);
-      msgLines.forEach((l) => { const s = l.dataset.t, k = Math.min(s.length, Math.max(0, left)); l.textContent = s.slice(0, k); l.classList.toggle("typing", k > 0 && k < s.length); left -= s.length; });
-      if (t - t0 < dur) requestAnimationFrame(step); else setTimeout(finishMessage, 250);
-    };
-    requestAnimationFrame(step);
-  };
-  let lifted = false;
-  const lift = () => { if (lifted) return; lifted = true; hero.classList.add("is-ready"); setTimeout(typeMessage, 500); };
-  if (document.fonts) document.fonts.ready.then(() => requestAnimationFrame(lift));
-  setTimeout(lift, 900);
 
   // ---------- Scenes arrive: labels decode, figures roll, and (unpinned) each plays once ----------
   if (startMotion) {

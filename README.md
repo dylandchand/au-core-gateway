@@ -108,17 +108,25 @@ CI run on `main`, with `release.json` naming that run, and Cloudflare deploys it
 on each push to `main` (`wrangler.jsonc`). No Cloudflare token is stored anywhere. The project site on
 GitHub Pages stays as it is and links to it.
 
+Its numbers stay current without a refresh: CI also publishes them as `showcase/live.json` with the
+project site (only from a push to `main`, and never from a run with stand-in packages). When the page
+opens, it loads that file and, if it holds a newer run, shows its numbers, its date and its data
+sources in place of its own. They are the same rendered parts the build wrote, placed, never
+recomputed. Without JavaScript, offline, or if the file is older, unreadable or from a run with
+stand-in packages, the page shows the run it was built from.
+
 - `python -m gateway showcase --report out/report.json` builds it into `out/showcase/`.
-- To update what is live: `python scripts/refresh_showcase.py` copies the Showcase from the latest
-  successful CI run on `main` (or a run you name) into `showcase-live/`, after checking the run and
-  the page; review and commit it. The live page changes only when you do this.
+- To update the page itself (its design or story): `python scripts/refresh_showcase.py` copies the
+  Showcase from the latest successful CI run on `main` (or a run you name) into `showcase-live/`,
+  after checking the run and the page; review and commit it. New numbers need no refresh.
 - To connect it (once): in the Cloudflare dashboard, create a Worker from this GitHub repository
   (Workers Builds), with no build command and the deploy command `npx wrangler@4.173.0 deploy`, and
   turn off builds for other branches. Cloudflare's GitHub app needs access to this repository. The
   first deploy attaches gateway.dylanchand.com. Once it is live, point `SHOWCASE_URL` in
   `gateway/site.py` at `SHOWCASE_HOME`.
 - The build writes Cloudflare's `_headers` beside the page: a content security policy that runs only
-  the page's own scripts (by hash) and loads only its own files.
+  the page's own scripts (by hash) and loads only its own files, plus `live.json` from the project
+  site.
 
 ### Message Inspector
 

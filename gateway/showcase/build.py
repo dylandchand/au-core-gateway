@@ -489,9 +489,33 @@ def about(d: dict) -> str:
             f"AU Base {escape(v.get('hl7.fhir.au.base', '?'))}, FHIR {escape(v.get('hl7.fhir.r4.core', '?'))}.</p>")
 
 
+# Where a Showcase page looks for the latest verified run's numbers: the copy CI publishes with the
+# project site (GitHub Pages), which only ever holds a build from main with no package substitutions.
+LIVE_URL = site.SITE_URL + "showcase/live.json"
+LIVE_SCHEMA = 1        # bump when the slots below change, so older pages ignore a file they can't use
+
+
+def run_parts(data: dict) -> dict:
+    """Every part of the page that depends on the run (the report), rendered once: the page is built
+    with them, and live.json carries the same strings so a page built from an earlier run can show
+    this one. Display only: nothing is recomputed in the browser."""
+    return {"html": {"figures": figures(data), "scale_lead": escape(scale_lead(data)), "legend": legend_html(data),
+                     "gates": gates_html(data), "provenance": provenance.html(data["data_sources"]),
+                     "about": about(data)},
+            "au_core": data["versions"].get("hl7.fhir.au.core", "?"),
+            "scene": json.loads(scene_data(data))}
+
+
+def live_json(data: dict) -> str:
+    """live.json: this run's parts, with what a page needs to decide whether to use them."""
+    return json.dumps({"schema": LIVE_SCHEMA, "generated": data["generated"], "substitutions": data["substitutions"],
+                       **run_parts(data)}, ensure_ascii=False, indent=1) + "\n"
+
+
 def render(data: dict, ex: dict, ref: dict | None = None) -> str:
     page = PAGE.read_text(encoding="utf-8")
     ref = ref or refusal()
+    parts = run_parts(data)
     read_line, read_rows = read_html(ex)
     chips, fhir, maps = translate_html(ex)
     ref_line, ref_reads, finding = refuse_html(ref)
@@ -518,15 +542,16 @@ def render(data: dict, ex: dict, ref: dict | None = None) -> str:
         "__REFUSE_READINGS__": ref_reads,
         "__FINDING__": finding,
         "__REFUSAL_FILE__": escape(ref["file"]),
-        "__GATES__": gates_html(data),
-        "__SCALE_LEAD__": escape(scale_lead(data)),
-        "__FIGURES__": figures(data),
-        "__LEGEND__": legend_html(data),
+        "__GATES__": parts["html"]["gates"],
+        "__SCALE_LEAD__": parts["html"]["scale_lead"],
+        "__FIGURES__": parts["html"]["figures"],
+        "__LEGEND__": parts["html"]["legend"],
         "__SCENE_DATA__": scene_data(data),
+        "__LIVE__": json.dumps({"url": LIVE_URL, "schema": LIVE_SCHEMA, "generated": data["generated"]}).replace("</", "<\\/"),
         "__EXPLORE__": explore_html(),
-        "__PROVENANCE__": provenance.html(data["data_sources"]),
+        "__PROVENANCE__": parts["html"]["provenance"],
         "__PROVENANCE_CSS__": provenance.CSS,
-        "__ABOUT__": about(data),
+        "__ABOUT__": parts["html"]["about"],
         "__REPO__": escape(site.REPO_URL),
         "__CANONICAL__": escape(site.SHOWCASE_HOME),
         "__LEGAL__": site.LEGAL,
@@ -548,9 +573,13 @@ def build(out: Path, report_path: Path, allow_substituted: bool = False) -> Path
     out.mkdir(parents=True, exist_ok=True)
     # The page's own fonts (SIL OFL, licences beside them) and smooth-scroll script (MIT), served beside it.
     shutil.copytree(ASSETS, out / "assets", dirs_exist_ok=True)
-    html = render(build_data(report), example())
+    data = build_data(report)
+    html = render(data, example())
     page = out / "index.html"
     page.write_text(html, encoding="utf-8", newline="\n")
+    # The run's numbers on their own: published with the project site, they are what every Showcase
+    # page (wherever it is served) loads to show the latest verified run.
+    (out / "live.json").write_text(live_json(data), encoding="utf-8", newline="\n")
     (out / "_headers").write_text(headers(html), encoding="utf-8", newline="\n")
     return page
 
@@ -558,12 +587,13 @@ def build(out: Path, report_path: Path, allow_substituted: bool = False) -> Path
 def headers(html: str) -> str:
     """Cloudflare's _headers file (read by Workers static assets): browser security headers for the page. Its scripts are
     allowed by their exact hashes (the page's own inline scripts, nothing injected), and it may
-    load only its own files: no other site, no forms, no framing."""
+    load only its own files, plus the project site's live.json: no other site, no forms, no framing."""
     inline = re.findall(r"<script>(.*?)</script>", html, re.S)
     hashes = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(js.encode("utf-8")).digest()).decode() + "'"
                       for js in inline)
+    live = "/".join(LIVE_URL.split("/")[:3])      # the project site's origin, where live.json is published
     csp = ("default-src 'none'; "
-           f"script-src 'self' {hashes}; "
+           f"script-src 'self' {hashes}; connect-src 'self' {live}; "
            "style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; "
            "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
     return ("/*\n"

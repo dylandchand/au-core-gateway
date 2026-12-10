@@ -247,9 +247,11 @@ jobs:
   pages:
     # Publishes the dashboard to GitHub Pages. Off until the repository variable
     # PUBLISH_DASHBOARD is set to "true" (and Pages is set to deploy from GitHub Actions).
+    # Only a push to main publishes: the Showcase loads showcase/live.json from here as the latest
+    # verified run, so nothing from a branch or pull request may reach it.
     name: Publish dashboard to GitHub Pages
     needs: scale
-    if: vars.PUBLISH_DASHBOARD == 'true'
+    if: vars.PUBLISH_DASHBOARD == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       pages: write
