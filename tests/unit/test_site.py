@@ -89,6 +89,7 @@ def test_showcase_has_its_own_layout_but_the_same_essentials():
     assert "Where this data comes from" in html and site.LEGAL in html
     assert 'class="site-head"' not in html
     assert f'href="{site.SHOWCASE_URL}"' in site.header("results")
+    assert site.SHOWCASE_URL == site.SHOWCASE_HOME     # the site links to the published Showcase
 
 
 def test_theme_button_and_early_script():

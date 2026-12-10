@@ -122,8 +122,8 @@ stand-in packages, the page shows the run it was built from.
 - To connect it (once): in the Cloudflare dashboard, create a Worker from this GitHub repository
   (Workers Builds), with no build command and the deploy command `npx wrangler@4.173.0 deploy`, and
   turn off builds for other branches. Cloudflare's GitHub app needs access to this repository. The
-  first deploy attaches gateway.dylanchand.com. Once it is live, point `SHOWCASE_URL` in
-  `gateway/site.py` at `SHOWCASE_HOME`.
+  first deploy attaches gateway.dylanchand.com, which the project site links to (`SHOWCASE_URL` in
+  `gateway/site.py`).
 - The build writes Cloudflare's `_headers` beside the page: a content security policy that runs only
   the page's own scripts (by hash) and loads only its own files, plus `live.json` from the project
   site.

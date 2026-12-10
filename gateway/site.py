@@ -38,11 +38,11 @@ PAGES = [
 ]
 # The Showcase: built by CI next to this site (site/showcase/); Cloudflare Workers serves a verified
 # copy of one such build (showcase-live/) at SHOWCASE_HOME (wrangler.jsonc names the same address;
-# a test keeps them in step). The page
-# names SHOWCASE_HOME as its canonical address. Point SHOWCASE_URL, the site's link, at it once the
-# first publish is live; until then the link opens the copy built beside this site.
+# a test keeps them in step). The page names SHOWCASE_HOME as its canonical address, and the site's
+# link (SHOWCASE_URL) opens it there. The copy CI builds beside this site stays published too: it
+# carries live.json, where every Showcase page reads the latest verified run's numbers.
 SHOWCASE_HOME = "https://gateway.dylanchand.com/"
-SHOWCASE_URL = SITE_URL + "showcase/"
+SHOWCASE_URL = SHOWCASE_HOME
 
 # (label, address, where it goes): pages elsewhere, opened from the header and footer.
 ELSEWHERE = [
