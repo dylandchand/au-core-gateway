@@ -190,7 +190,10 @@ def json_lines(value, path: str = "", indent: int = 0, key: str | None = None, l
         for i, v in enumerate(value):
             out += json_lines(v, f"{path}[{i}]", indent + 1, None, i == len(value) - 1)
         return out + [(indent, f"]{comma}", path)]
-    return [(indent, f'{pre}<span class="j-v">{escape(json.dumps(value, ensure_ascii=False))}</span>{comma}', path)]
+    shown = escape(json.dumps(value, ensure_ascii=False))
+    if isinstance(value, str):
+        shown = shown.replace("/", "/<wbr>")   # a long address may wrap after a slash, not mid-word (no text added)
+    return [(indent, f'{pre}<span class="j-v">{shown}</span>{comma}', path)]
 
 
 # ---------- The report: copied, not recomputed ----------
@@ -553,10 +556,11 @@ def render(data: dict, ex: dict, ref: dict | None = None) -> str:
         "__PROVENANCE_CSS__": provenance.CSS,
         "__ABOUT__": parts["html"]["about"],
         "__REPO__": escape(site.REPO_URL),
+        "__PORTFOLIO__": escape(site.PORTFOLIO_URL),
         "__CANONICAL__": escape(site.SHOWCASE_HOME),
         "__LEGAL__": site.LEGAL,
     }
-    repeatable = {"__LINK_RESULTS__", "__AU_CORE__"}   # named in several places
+    repeatable = {"__LINK_RESULTS__", "__AU_CORE__", "__NAV__"}   # named in several places (the chapters: top bar and foot bar)
     for marker, html in fill.items():
         n = page.count(marker)
         if n == 0 or (n > 1 and marker not in repeatable):

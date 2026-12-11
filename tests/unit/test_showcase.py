@@ -288,3 +288,25 @@ def test_the_live_copy_is_a_whole_publishable_ci_build():
 def test_the_page_names_its_published_address(page):
     from gateway import site
     assert f'<link rel="canonical" href="{site.SHOWCASE_HOME}">' in page
+
+
+def test_the_page_links_back_to_the_owners_portfolio(page):
+    """The portfolio's case study links here; the footer links back, marked as leaving the page."""
+    from gateway import site
+    foot = page[page.index('<footer class="foot">'):page.index("</footer>")]
+    link = re.search(rf'<a [^>]*href="{re.escape(site.PORTFOLIO_URL)}"[^>]*>(.*?)</a>', foot, re.S)
+    assert link and 'rel="noopener"' in link[0]
+    assert "dylanchand.com" in link[1] and '<span class="sr"> (portfolio)</span>' in link[1]
+
+
+def test_narrower_screens_reach_every_chapter_from_the_foot(page):
+    """Where the top bar has no room for the chapters, a bar at the foot lists every one (and the
+    opening) in a native disclosure, and still offers the live results."""
+    bar = page[page.index('<nav class="chap"'):]
+    bar = bar[:bar.index("</nav>")]
+    assert 'aria-label="Chapters"' in bar and "<details" in bar and "<summary" in bar
+    top = page[page.index('<nav class="secnav"'):]
+    top = top[:top.index("</nav>")]
+    chapters = re.findall(r'href="(#[a-z]+)"', top)
+    assert len(chapters) == 6 and re.findall(r'href="(#[a-z]+)"', bar) == ["#intro", *chapters]
+    assert 'class="toplink chap__live"' in bar

@@ -43,6 +43,8 @@ PAGES = [
 # carries live.json, where every Showcase page reads the latest verified run's numbers.
 SHOWCASE_HOME = "https://gateway.dylanchand.com/"
 SHOWCASE_URL = SHOWCASE_HOME
+# The owner's portfolio, whose case study links to the Showcase; the Showcase links back to it.
+PORTFOLIO_URL = "https://dylanchand.com/"
 
 # (label, address, where it goes): pages elsewhere, opened from the header and footer.
 ELSEWHERE = [

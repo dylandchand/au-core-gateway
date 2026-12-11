@@ -105,7 +105,7 @@ html.lenis, html.lenis body { height: auto; }
 .topbar { position: fixed; inset: 0 0 auto 0; z-index: 50; display: flex; justify-content: space-between; align-items: center;
   gap: 16px; padding: 18px var(--gutter); }
 .topfade { position: fixed; inset: 0 0 auto 0; z-index: 49; height: 92px; pointer-events: none;
-  background: linear-gradient(var(--bg) 30%, color-mix(in srgb, var(--bg) 70%, transparent) 60%, transparent);
+  background: linear-gradient(var(--bg) 46%, color-mix(in srgb, var(--bg) 75%, transparent) 70%, transparent);
   opacity: 0; transition: opacity .5s var(--expo); }
 .is-scrolled .topfade { opacity: 1; }
 .topbar__side { display: flex; align-items: center; gap: 18px; }
@@ -177,15 +177,28 @@ html.js:not(.motion-off) .hero:not(.is-ready) .hero__row::before { transform: sc
 .ml.typing::after { content: ""; display: inline-block; width: .55em; height: 1.1em; margin-left: 1px; vertical-align: -0.2em; background: var(--fg);
   animation: caret 1s steps(1) infinite; }
 @keyframes caret { 50% { visibility: hidden; } }
-.cue { margin-top: auto; padding: 40px 0 28px; display: flex; align-items: center; gap: 14px; }
+.cue { margin-top: auto; padding: 40px 0 28px; display: flex; align-items: center; gap: 14px; pointer-events: none; }
+.cue .label { color: var(--ink-2); }
 .cue-line { position: relative; width: 64px; height: 1px; background: var(--line-strong); overflow: hidden; }
-.cue-line::after { content: ""; position: absolute; inset: 0; background: var(--fg); transform: translateX(-100%); animation: cue 2.2s var(--quart) 1.2s 4; }
+.cue-line::after { content: ""; position: absolute; inset: 0; background: var(--fg); transform: translateX(-100%); animation: cue 2.2s var(--quart) 1.2s 6; }
 @keyframes cue { 60%, 100% { transform: translateX(100%); } }
+@keyframes cue-down { 60%, 100% { transform: translateY(100%); } }
+/* Wide screens: the cue waits at the foot of the screen, whatever its height, until the visitor scrolls;
+   then it slides away and the status line takes its place. */
+@media (min-width: 1000px) {
+  html.js .cue { position: fixed; left: 50%; bottom: 24px; z-index: 46; margin: 0; padding: 0; flex-direction: column; gap: 12px;
+    transform: translateX(-50%); transition: transform .6s var(--expo), visibility 0s; }
+  html.js .cue .label { font-size: 12px; letter-spacing: .2em; color: var(--fg); }
+  html.js .cue-line { width: 1px; height: 44px; }
+  html.js .cue-line::after { transform: translateY(-100%); animation-name: cue-down; }
+  html.js.is-scrolled .cue { transform: translate(-50%, 160%); visibility: hidden; transition: transform .5s var(--expo), visibility 0s .5s; }
+}
 
 /* ---------- Panels, HL7 and FHIR ---------- */
 .panel { position: relative; z-index: 1; border: 1px solid var(--line-strong); background: var(--surface); }
 .panel-h { display: flex; justify-content: space-between; gap: 12px; padding: 11px 14px; border-bottom: 1px solid var(--line); }
-.panel-h .label:last-child { text-align: right; }
+.panel-h .label { white-space: nowrap; }
+.panel-h .label:last-child { text-align: right; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 1279px) { .panel-h .label.wide { display: none; } }
 .hl7 { margin: 0; padding: 16px 14px 18px; font: 400 15px/1.95 var(--mono); white-space: pre-wrap; word-break: break-all; }
 .hl7 .sep { color: var(--muted); transition: color .2s; }
@@ -197,10 +210,10 @@ html.js:not(.motion-off) .hero:not(.is-ready) .hero__row::before { transform: sc
 .hl7 .f.cur .sep { color: var(--bg); }
 .hl7 .xf.on { box-shadow: inset 0 0 0 1px var(--fail); }
 .fhir { margin: 0; padding: 12px 0 14px; font: 400 12.5px/1.75 var(--mono); color: var(--muted); }
-.jl { display: block; white-space: pre-wrap; overflow-wrap: anywhere; padding: 0 14px 0 calc(14px + var(--i) * 1.2em);
+.jl { display: block; white-space: pre-wrap; overflow-wrap: break-word; padding: 0 14px 0 calc(14px + var(--i) * 1.2em);
   transition: background-color .3s var(--expo), color .3s var(--expo); }
 .j-k { color: var(--muted); }
-.j-v { color: var(--fg); overflow-wrap: anywhere; }
+.j-v { color: var(--fg); overflow-wrap: break-word; }
 .jl.on { background: var(--surface-2); color: var(--fg); }
 .jl.cur { background: var(--fg); color: var(--bg); }
 .jl.cur .j-k, .jl.cur .j-v { color: var(--bg); }
@@ -365,7 +378,8 @@ main > .wrap > .prov { margin-top: clamp(80px, 10vw, 140px); }
 .about-run { display: contents; }
 .foot { margin-top: clamp(80px, 10vw, 140px); padding: 24px var(--gutter) 72px; border-top: 1px solid var(--line-strong); }
 .foot-in { max-width: 1600px; margin: 0 auto; display: grid; gap: 18px; }
-.foot-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
+.foot-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.foot-links { display: flex; flex-wrap: wrap; gap: 12px 28px; }
 .foot p { font-size: 14px; color: var(--ink-2); max-width: 90ch; }
 .foot p a { text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
 .foot .legal { font-size: 12px; color: var(--muted); max-width: 120ch; padding-top: 16px; border-top: 1px solid var(--line); }
@@ -373,11 +387,67 @@ main > .wrap > .prov { margin-top: clamp(80px, 10vw, 140px); }
 
 /* ---------- Status line: where you are, and how far down (decoration; hidden from screen readers) ---------- */
 .status { display: none; position: fixed; inset: auto 0 0 0; z-index: 45; padding: 18px var(--gutter) 14px; pointer-events: none;
-  background: linear-gradient(transparent, var(--bg) 55%); }
+  background: linear-gradient(transparent, var(--bg) 55%); transition: transform .6s var(--expo), visibility 0s; }
+/* At the top of the page the scroll cue holds the foot of the screen; the status line arrives once you scroll. */
+html.js:not(.is-scrolled) .status { transform: translateY(100%); visibility: hidden; transition: transform .5s var(--expo), visibility 0s .5s; }
 .status__row { display: flex; justify-content: space-between; gap: 16px; padding-bottom: 8px; }
 .status__track { display: block; height: 1px; background: var(--line-strong); overflow: hidden; }
 .status__fill { display: block; height: 1px; background: var(--fg); transform: scaleX(0); transform-origin: left; }
-@media (min-width: 1000px) and (min-height: 640px) { html.js .status { display: block; } }
+@media (min-width: 1180px) and (min-height: 640px) { html.js .status { display: block; } }
+
+/* ---------- Chapters bar: where the top bar has no room for the chapters, they live at the foot ---------- */
+.chap { display: none; }
+@media (max-width: 1179px) {
+  .chap { display: block; position: fixed; inset: auto 0 0 0; z-index: 55; transition: transform .6s var(--expo), visibility 0s; }
+  /* At the top of the page the opening and its buttons lead; the bar arrives once you scroll. */
+  html.js:not(.is-scrolled) .chap { transform: translateY(100%); visibility: hidden; transition: transform .5s var(--expo), visibility 0s .5s; }
+  body { padding-bottom: 56px; }
+}
+.chap__bar { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  min-height: 54px; padding: 0 var(--gutter) env(safe-area-inset-bottom, 0px); background: var(--bg); border-top: 1px solid var(--line-strong);
+  cursor: pointer; list-style: none; -webkit-tap-highlight-color: transparent; }
+.chap__bar::-webkit-details-marker { display: none; }
+.chap__bar:focus-visible { outline-offset: -4px; }
+.chap__now { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+.chap__i { font: 500 12px/1 var(--mono); letter-spacing: .14em; color: var(--muted); }
+.chap__n { font-size: 16px; font-weight: 500; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chap__open { display: inline-flex; align-items: center; gap: 10px; color: var(--fg); }
+.chap__chev { width: 10px; height: 6px; transition: transform .4s var(--expo); }
+.chap details[open] .chap__chev { transform: rotate(180deg); }
+.chap__track { position: absolute; left: 0; right: 0; top: -1px; height: 1px; overflow: hidden; }
+.chap__fill { display: block; height: 1px; background: var(--fg); transform: scaleX(0); transform-origin: left; }
+.chap__panel { position: absolute; left: 0; right: 0; bottom: 100%; z-index: 1; max-height: calc(100dvh - 140px); overflow-y: auto;
+  padding: 4px var(--gutter) 18px; background: var(--bg); border-top: 1px solid var(--line-strong);
+  box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--bg) 72%, transparent); }
+.chap__list { list-style: none; margin: 0; padding: 0; counter-reset: ch -1; }
+.chap__list li { counter-increment: ch; border-bottom: 1px solid var(--line); }
+.chap__list a { display: flex; align-items: baseline; gap: 16px; min-height: 52px; padding: 14px 0 12px;
+  font-size: 22px; font-weight: 500; line-height: 1.1; letter-spacing: -0.03em; }
+.chap__list a::before { content: counter(ch, decimal-leading-zero); flex: none; width: 2.4em; font: 500 12px/1 var(--mono);
+  letter-spacing: .14em; color: var(--muted); }
+.chap__list a[aria-current]::after { content: "You are here"; margin-left: auto; align-self: center; font: 500 11px/1 var(--mono);
+  letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.chap__live { margin-top: 16px; min-height: 44px; }
+/* Without JavaScript the menu could not close after a jump and would cover the page: the page reads on without it. */
+html:not(.js) .chap { display: none; }
+html:not(.js) body { padding-bottom: 0; }
+/* Phones and tablets: reading down, both bars slide out of the way; scrolling up brings them back. */
+@media (max-width: 999px) {
+  .topbar { transition: transform .45s var(--expo); }
+  .topfade { transition: opacity .5s var(--expo), transform .45s var(--expo); }
+  /* A bar holding keyboard focus stays; a tapped button does not hold it there. */
+  html.bars-away:not(:has(.topbar :focus-visible)) :is(.topbar, .topfade) { transform: translateY(-100%); }
+  html.bars-away .chap:not(:has(:focus-visible)) { transform: translateY(100%); }
+}
+
+/* ---------- Played once: each scene can be played again ---------- */
+.replay { grid-column: -2 / -1; justify-self: end; display: inline-flex; align-items: center; gap: 10px; min-height: 44px;
+  margin-top: -18px; padding: 0 4px; color: var(--ink-2); }
+.replay .ico { width: 14px; height: 14px; transition: transform .6s var(--expo); }
+.replay .label { color: inherit; }
+.replay:hover { color: var(--fg); }
+.replay:hover .ico { transform: rotate(-180deg); }
+.replay[hidden] { display: none; }
 
 /* ---------- Short screens, scenes pinned: tighter type so each scene fits ---------- */
 @media (min-width: 1000px) and (max-height: 860px) {
@@ -407,6 +477,10 @@ html.motion-off *, html.motion-off *::before, html.motion-off *::after { animati
 }
 @media (max-width: 760px) {
   .tx { grid-template-columns: minmax(0, 1fr); gap: 48px; }
+  /* Stacked, the value boxes would repeat the list just above them: the list leads straight into the record. */
+  .tx .chips, .tx .wires { display: none; }
+  /* Stacked in two columns, the read wires would cross the names; the boxes and rows light up together instead. */
+  #read-wires { display: none; }
   .rrs, .gates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rrs > :nth-child(3), .gates > :nth-child(3) { padding-left: 0; border-left: 0; }
   .rrs > :nth-child(n + 3), .gates > :nth-child(n + 3) { border-top: 1px solid var(--line); margin-top: 14px; }
@@ -416,6 +490,13 @@ html.motion-off *, html.motion-off *::before, html.motion-off *::after { animati
 }
 @media (max-width: 560px) {
   .topbar .live { display: none; }
+  /* Phones: the smallest text one step larger. */
+  .label, .btn { font-size: 12px; }
+  .note, .small, .legend, .g-w, .rr-name, .finding-m, .m-name, .x p { font-size: 14px; }
+  .g-k, .stat-n { font-size: 13.5px; }
+  .fhir { font-size: 13px; }
+  .chip-at { font-size: 12px; }
+  .narrow-hide { display: none; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .btn { width: 100%; justify-content: center; }
   .track { display: none; }
@@ -423,7 +504,13 @@ html.motion-off *, html.motion-off *::before, html.motion-off *::after { animati
   .gates > * { padding-left: 0 !important; border-left: 0 !important; }
   .gates > * + * { border-top: 1px solid var(--line); margin-top: 0; padding-top: 14px; }
 }
-@media print { .grain, .topbar, .topfade, .status { display: none !important; } html.pin .scene { height: auto; } }
+/* Touch screens: each small control gets a finger-sized target without changing how it looks. */
+@media (pointer: coarse) {
+  .toplink, .mark { padding-block: 16px; margin-block: -16px; }
+  .switch { padding-block: 13px; margin-block: -13px; }
+  .invert-btn::after { inset: -15px; }
+}
+@media print { .grain, .topbar, .topfade, .status, .cue, .chap, .replay { display: none !important; } body { padding-bottom: 0; } html.pin .scene { height: auto; } }
 __PROVENANCE_CSS__
 .prov-table { border-color: var(--line-strong); }
 </style>
@@ -434,6 +521,8 @@ __PROVENANCE_CSS__
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-star" viewBox="0 0 12 12"><path d="M6 0v12M.8 3l10.4 6M.8 9l10.4-6" stroke="currentColor" stroke-width="1.2" fill="none"/></symbol>
   <symbol id="i-arrow" viewBox="0 0 14 14"><path d="M3 11 11 3M4.5 3H11v6.5" stroke="currentColor" stroke-width="1.2" fill="none"/></symbol>
+  <symbol id="i-replay" viewBox="0 0 14 14"><path d="M2.5 7a4.5 4.5 0 1 0 1.4-3.3M3.6 1v3h3" stroke="currentColor" stroke-width="1.2" fill="none"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 10 6"><path d="M1 5 5 1l4 4" stroke="currentColor" stroke-width="1.2" fill="none"/></symbol>
 </svg>
 <header class="topbar">
   <a class="mark" href="#main"><svg aria-hidden="true"><use href="#i-star"/></svg>AU Core Gateway</a>
@@ -445,6 +534,20 @@ __PROVENANCE_CSS__
   </div>
 </header>
 <div class="topfade" aria-hidden="true"></div>
+<!-- Narrower screens: the chapter you are in, how far down the page you are, and a way to any chapter. -->
+<nav class="chap" id="chap" aria-label="Chapters">
+  <details id="chap-d">
+    <summary class="chap__bar">
+      <span class="chap__now" aria-hidden="true"><span class="chap__i" id="chap-i">00</span><span class="chap__n" id="chap-n">Start</span></span>
+      <span class="chap__open label">Chapters<svg class="chap__chev" aria-hidden="true"><use href="#i-chev"/></svg></span>
+      <span class="chap__track" aria-hidden="true"><span class="chap__fill" id="chap-fill"></span></span>
+    </summary>
+    <div class="chap__panel">
+      <ol class="chap__list"><li><a href="#intro">Start</a></li>__NAV__</ol>
+      <a class="toplink chap__live" href="__LINK_RESULTS__" rel="noopener">Live results<span class="sr"> (on the project site)</span><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+    </div>
+  </details>
+</nav>
 __BANNER__
 <main id="main" tabindex="-1">
   <section class="hero" id="intro" aria-labelledby="h1">
@@ -461,7 +564,7 @@ __BANNER__
         <p class="note">Synthetic data only. Not certified and not for clinical use.</p>
       </div>
       <div class="msg" aria-hidden="true">
-        <div class="panel-h"><span class="label">A lab sends</span><span class="label">HL7 v2 · one registration</span></div>
+        <div class="panel-h"><span class="label">A lab sends</span><span class="label">HL7 v2<span class="narrow-hide"> · one registration</span></span></div>
         <pre id="msg">__MESSAGE__</pre>
       </div>
     </div>
@@ -587,7 +690,7 @@ __BANNER__
 </main>
 <footer class="foot">
   <div class="foot-in">
-    <div class="foot-top"><span class="label">AU Core Gateway</span><a class="label toplink" href="#main">Back to top ↑</a></div>
+    <div class="foot-top"><span class="label">AU Core Gateway</span><span class="foot-links"><a class="label toplink" href="__PORTFOLIO__" rel="noopener">dylanchand.com<span class="sr"> (portfolio)</span><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></a><a class="label toplink" href="#main">Back to top ↑</a></span></div>
     <p>Turns the HL7 v2 messages a pathology lab sends into Australia's national FHIR standard, AU Core, and has HL7's official
       validator check the result. Synthetic data only. Not certified and not for clinical use. Do not run real patient data
       through this project. <a href="__REPO__" rel="noopener">Source code<span class="sr"> (on GitHub)</span><span aria-hidden="true"> ↗</span></a></p>
@@ -780,7 +883,7 @@ __BANNER__
     const line = $("#read-line"), seps = $$(".sep", line), rows = $$("#read-rows .rr"), svg = $("#read-wires");
     const cap = $("#read [data-cap]"), field = (k) => $(`.f[data-k="${k}"]`, line);
     const paths = rows.map(() => mkPath(svg));
-    scene("read", {
+    scene("read", { dur: 5000,
       measure() {
         const box = svg.getBoundingClientRect();
         rows.forEach((row, i) => {
@@ -813,7 +916,7 @@ __BANNER__
     const tx = $("#tx"), svg = $("#tx-wires"), chips = $$(".chip", tx);
     const line = (k) => $(`.jl[data-k="${k}"]`, tx), map = (k) => $(`#maps li[data-k="${k}"]`);
     const paths = chips.map(() => mkPath(svg));
-    scene("translate", {
+    scene("translate", { dur: 5600, watch: "#maps",
       measure() {
         const box = svg.getBoundingClientRect(), fhir = $("#p-fhir").getBoundingClientRect();
         chips.forEach((c, i) => {
@@ -839,7 +942,7 @@ __BANNER__
   (() => {
     const xf = $("#refuse-line .xf"), rf = $("#rf"), val = $(".rf-val", rf), reads = $$(".rd", rf), stamp = $(".rf-stamp", rf);
     const cap = $("#refuse [data-cap]");
-    scene("refuse", {
+    scene("refuse", { dur: 4400,
       render(p) {
         xf.classList.toggle("on", p > 0.02);
         const v = seg(p, 0.02, 0.16);
@@ -871,7 +974,7 @@ __BANNER__
     });
     let W = 0;
     const gx = (g) => (g + 0.5) / gates;
-    scene("check", {
+    scene("check", { dur: 4200,
       measure() { W = track.clientWidth; },
       render(p) {
         const hit = new Set();
@@ -939,8 +1042,10 @@ __BANNER__
   })();
 
   // ---------- Driving the scenes: the scroll where they pin, time where they don't ----------
-  const chapters = $$(".secnav a").map((a) => ({ a, el: document.getElementById(a.getAttribute("href").slice(1)), name: a.textContent.trim() }))
-    .filter((c) => c.el);
+  const chapLinks = $$("#chap a[href^='#']"), linksTo = (h) => chapLinks.filter((x) => x.getAttribute("href") === h);
+  const chapters = $$(".secnav a").map((a) => ({ links: [a, ...linksTo(a.getAttribute("href"))],
+    el: document.getElementById(a.getAttribute("href").slice(1)), name: a.textContent.trim() })).filter((c) => c.el);
+  const startLinks = linksTo("#intro");
   let pinned = false;
   const update = () => {
     scenes.forEach((s) => {
@@ -984,7 +1089,7 @@ __BANNER__
     });
     scenes.forEach((s) => s.el.classList.toggle("loose", s.loose));
     // Scenes already reached that are now timed (not scrubbed) show finished rather than replaying.
-    scenes.forEach((s) => { if (s.arrived && (!pinned || s.loose)) s.tp = 1; });
+    scenes.forEach((s) => { if (s.seen && !s.playing && (!pinned || s.loose)) s.tp = 1; });
     if (was) {
       const y = pageTop(was.el) + was.f * was.el.offsetHeight;
       window.scrollTo(0, y);
@@ -994,14 +1099,29 @@ __BANNER__
     laidOut = true;
     measure();
     here = place();
+    scenes.forEach(syncReplay);
   };
-  const playScene = (s) => {
-    if (s.playing || s.tp >= 1) return;
+  // Played (not scrubbed): over its own time, from the moment its picture is in view; again on request.
+  const playScene = (s, again) => {
+    if (!again && (s.playing || s.tp >= 1)) return;
+    const run = (s.run = (s.run || 0) + 1), t0 = performance.now(), dur = s.dur || 3400;
     s.playing = true;
-    const t0 = performance.now(), dur = 3400;
-    const step = (t) => { s.tp = motion ? clamp((t - t0) / dur) : 1; update(); if (s.tp < 1) requestAnimationFrame(step); else s.playing = false; };
+    const step = (t) => {
+      if (run !== s.run) return;
+      s.tp = motion ? clamp((t - t0) / dur) : 1; update();
+      if (s.tp < 1) requestAnimationFrame(step); else { s.playing = false; s.played = true; syncReplay(s); }
+    };
     requestAnimationFrame(step);
   };
+  function syncReplay(s) { if (s.replay) s.replay.hidden = !(motion && s.played && (!pinned || s.loose)); }
+  scenes.forEach((s) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "replay"; b.hidden = true;
+    b.innerHTML = '<svg class="ico" aria-hidden="true"><use href="#i-replay"/></svg><span class="label">Play again</span>';
+    b.addEventListener("click", () => { if (motion) playScene(s, true); });
+    $(".stage", s.el).appendChild(b); s.replay = b;
+  });
+  const tryPlay = (s) => { if (s.arrived && s.seen && motion && (!pinned || s.loose)) playScene(s); };
 
   // ---------- Scenes arrive: labels decode, figures roll, and (unpinned) each plays once ----------
   if (startMotion) {
@@ -1013,38 +1133,68 @@ __BANNER__
     $$("[data-decode]", el).forEach((d) => decode(d));
     $$(".count", el).forEach((c) => (motion && c.classList.contains("odo") ? odoRoll(c) : odoPlain(c)));
     const s = scenes.find((x) => x.el === el);
-    if (s) s.arrived = true;
-    if (s && motion && (!pinned || s.loose)) playScene(s);
+    if (s) { s.arrived = true; tryPlay(s); }
   };
   const watched = [...scenes.map((s) => s.el), $("#explore")];
   if ("IntersectionObserver" in window) {
     const io = new IntersectionObserver((entries) => entries.forEach((e) => { if (e.isIntersecting) { arrive(e.target); io.unobserve(e.target); } }), { threshold: 0, rootMargin: "0px 0px -20% 0px" });
     watched.forEach((el) => io.observe(el));
+    // A scene plays when its picture (not its heading) is well into view: on a phone the picture comes
+    // a screen after the words, and would otherwise have finished before anyone saw it.
+    scenes.forEach((s) => { s.watchEl = (s.watch && $(s.watch)) || $(".vis", s.el); });
+    const seen = new IntersectionObserver((entries) => entries.forEach((e) => {
+      if (!e.isIntersecting) return;
+      const s = scenes.find((x) => x.watchEl === e.target);
+      if (s) { s.seen = true; tryPlay(s); seen.unobserve(e.target); }
+    }), { threshold: 0, rootMargin: "0px 0px -30% 0px" });
+    scenes.forEach((s) => seen.observe(s.watchEl));
   } else {
+    scenes.forEach((s) => { s.seen = true; });
     watched.forEach(arrive);
   }
 
   // ---------- The top bar's fade, the section you're in, and the status line ----------
   const sIdx = $("#status-i"), sName = $("#status-name"), sFill = $("#status-fill");
-  let last = -2, ticking = false;
+  const cIdx = $("#chap-i"), cName = $("#chap-n"), cFill = $("#chap-fill");
+  let last = -2, ticking = false, lastY = 0;
+  const menu = document.getElementById("chap-d");
   const onScroll = () => {
     ticking = false;
     const y = scrollY, max = root.scrollHeight - innerHeight;
     root.classList.toggle("is-scrolled", y > 8);
+    // Reading down (past the opening) moves the bars aside; any scroll up brings them back.
+    if (Math.abs(y - lastY) > 6) { root.classList.toggle("bars-away", y > lastY && y > innerHeight * 0.6 && !menu.open); lastY = y; }
     here = place();
-    sFill.style.transform = `scaleX(${max > 0 ? Math.min(1, y / max) : 0})`;
+    sFill.style.transform = cFill.style.transform = `scaleX(${max > 0 ? Math.min(1, y / max) : 0})`;
     update();
     let cur = -1;
     chapters.forEach((c, i) => { if (c.top - y < innerHeight * 0.45) cur = i; });
     if (cur === last) return;
     last = cur;
-    chapters.forEach((c, i) => (i === cur ? c.a.setAttribute("aria-current", "true") : c.a.removeAttribute("aria-current")));
+    const mark = (links, on) => links.forEach((a) => (on ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current")));
+    chapters.forEach((c, i) => mark(c.links, i === cur));
+    mark(startLinks, cur < 0);
     sIdx.textContent = "//" + String(cur + 1).padStart(2, "0");
     sName.textContent = cur >= 0 ? chapters[cur].name : "AU Core Gateway";
+    cIdx.textContent = String(cur + 1).padStart(2, "0");
+    cName.textContent = cur >= 0 ? chapters[cur].name : "Start";
   };
   addEventListener("scroll", () => { if (!ticking) { ticking = true; requestAnimationFrame(onScroll); } }, { passive: true });
-  let rz = 0;
-  addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(layout, 120); });
+  // A phone's address bar slides in and out as you scroll, resizing the window at the same width.
+  // Unpinned, nothing needs laying out again then, and moving the page would fight the finger.
+  let rz = 0, lastW = innerWidth;
+  addEventListener("resize", () => {
+    clearTimeout(rz);
+    rz = setTimeout(() => { if (innerWidth === lastW && !pinned) { measure(); return; } lastW = innerWidth; layout(); }, 120);
+  });
+
+  // ---------- Chapters bar: closes when a chapter is picked, on Escape, or on a tap elsewhere ----------
+  const chapD = $("#chap-d");
+  chapD.addEventListener("click", (e) => { if (e.target.closest("a")) chapD.open = false; });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && chapD.open) { chapD.open = false; $("summary", chapD).focus(); }
+  });
+  document.addEventListener("pointerdown", (e) => { if (chapD.open && !chapD.contains(e.target)) chapD.open = false; });
   roomy.addEventListener("change", layout);
 
   // ---------- Invert: a circle opens from the button ----------

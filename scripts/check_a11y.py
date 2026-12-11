@@ -58,6 +58,9 @@ STATES = {
         ("refusal asking", "window.scrollTo(0, (e => e.offsetTop + 0.4 * Math.max(0, e.offsetHeight - innerHeight))(document.getElementById('refuse')))", 1600),
         ("checks running", "window.scrollTo(0, (e => e.offsetTop + 0.6 * Math.max(0, e.offsetHeight - innerHeight))(document.getElementById('check')))", 1600),
         ("population checked", "window.scrollTo(0, (e => e.offsetTop + 1 * Math.max(0, e.offsetHeight - innerHeight))(document.getElementById('scale')))", 1800),
+        # Narrower screens: the chapters menu at the foot, opened (hidden on a wide screen).
+        ("chapters menu open", "window.scrollBy(0, -40); document.getElementById('chap-d').open = true", 600),
+        ("chapters menu closed", "document.getElementById('chap-d').open = false", 300),
         ("motion paused", "window.scrollTo(0, 0); document.getElementById('motion-toggle').click()", 300),
         ("inverted", "document.getElementById('invert').click()", 1200),
     ],

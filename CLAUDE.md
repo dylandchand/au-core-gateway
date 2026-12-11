@@ -100,8 +100,9 @@ examples in `.../package/example/`. Do not answer from memory.
   `--allow-substituted` (local previews only). Its translation animation is the gateway's own output
   on the first clean built-in example, with each value's HL7 field from the builder's trace, and its
   refusal scene is the gateway's own finding on `fixtures/faults/birth-date-day-first.hl7`; never
-  hand-write either. It is a guided story (scenes pinned and scrubbed by scroll on wide screens, played once
-  elsewhere), not a copy of the dashboard: detail stays on the project site. Green and red still mean passed/caught and failed/missed, always with words. Text
+  hand-write either. It is a guided story (scenes pinned and scrubbed by scroll on wide screens; elsewhere each
+  plays once when its picture is in view, can be played again, and a chapters bar at the foot reaches
+  every chapter), not a copy of the dashboard: detail stays on the project site. Green and red still mean passed/caught and failed/missed, always with words. Text
   never fades in; all motion stops with its Motion switch or the device's reduce-motion
   setting, and the page is complete without JavaScript. It still has one h1, a skip link, one
   `<main id="main">`, the provenance table and the legal notices, and goes through the same
