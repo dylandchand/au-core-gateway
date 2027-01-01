@@ -107,7 +107,7 @@ The validator catches four of the thirteen kinds on its own. The other nine need
 
 **Continuous integration.** On every push, GitHub Actions runs the unit tests, the integration tests against the validator, and a clean-clone Docker build that must reproduce the fixture expectations exactly. Every push to main also runs the full synthetic population (1,156 patients) with the fault test, then publishes the dashboard. A weekly workflow validates every one of the 384,727 Observations individually. CI refuses any run that used stand-in packages, so no published number comes from a substituted run.
 
-**Reproducible to the byte.** Synthea (MITRE's synthetic patient generator) runs with a fixed seed, timezone and end date. CI and a local machine produce the same feed fingerprint (`6726ab5d912f2385`, and `f25ac3c38941e366` for the faulted copy).
+**Reproducible to the byte.** Synthea (MITRE's synthetic patient generator) runs with a fixed seed, timezone and end date. CI and a local machine produce the same feed fingerprint for the population (`6726ab5d912f2385`), and every CI run gives the same one for the faulted copy (`2792e9e9b388600e`).
 
 **Run history.** Every run is stored in SQLite. After a rule changes, `python -m gateway diff` lists the findings that appeared or were resolved, and exits with an error if anything new appeared.
 
@@ -122,8 +122,8 @@ Every record in the clean population conforms to AU Core, and every planted mist
 | Patient registrations that conform to AU Core | 1,156 of 1,156 |
 | Lab reports filed against the right patient | 16,033 of 16,033 |
 | Test results translated into AU Core Observations | 384,727, all passing the official validator |
-| Planted mistakes found at the exact field | 250 of 250 (10 kinds × 25; three more kinds were added after this run) |
-| False alarms on untouched records | 0 of 16,939 |
+| Planted mistakes found at the exact field | 325 of 325 (13 kinds × 25) |
+| False alarms on untouched records | 0 of 16,864 |
 | Findings outside the changed fields | 0 |
 | Time for the whole population | 25 s to read and translate, 71 s to validate (push-to-main run) |
 | Full validation of every Observation | 1 hour 45 minutes (weekly run) |
