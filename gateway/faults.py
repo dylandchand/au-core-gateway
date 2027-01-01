@@ -131,6 +131,9 @@ def score(records: list[dict], ledger: dict) -> dict:
                               {"record_id": r["record_id"],
                                "issues": sorted({i["message_id"] for i in r["issues"] if alarm(i)})}
                               for r in false_alarms[:20]]},
+        # What each false alarm says and where, so a failed run explains itself.
+        "false_alarm_details": [f"{r['record_id']} {i.get('source_locator', '')} {i['message_id']}: {i.get('message', '')}"
+                                for r in false_alarms[:20] for i in r["issues"] if alarm(i)][:20],
         "other_records": {"total": len(others), "passed": sum(r["status"] == "pass" for r in others)},
         "faulted_records": {"total": len(in_faulted), "passed": sum(r["status"] == "pass" for r in in_faulted),
                             # which kinds of fault left their record passing (warning-only ones should)

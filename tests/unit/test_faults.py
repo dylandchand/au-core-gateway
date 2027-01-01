@@ -138,6 +138,7 @@ def test_false_alarms_count_errors_and_gateway_warnings_on_untouched_records_onl
     c = s["clean_records"]
     assert (c["total"], c["false_alarms"]) == (2, 1)        # r3 is a background note; "other" is outside the feed
     assert c["false_alarm_examples"] == [{"record_id": "r4", "issues": ["link.demographic-mismatch"]}]
+    assert s["false_alarm_details"] == ["r4 PID-7 link.demographic-mismatch: "]
 
 
 def test_other_inputs_in_the_run_are_counted_but_never_scored():

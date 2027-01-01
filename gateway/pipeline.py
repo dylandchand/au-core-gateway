@@ -569,6 +569,8 @@ def print_fault_summary(f: dict) -> None:
           f"{c['false_alarms']} false alarms on {c['total']} untouched records")
     print(f"Collateral:   {f['collateral_findings']} findings at fields the injector did not change")
     print(f"Pass rate:    {c['passed']}/{c['total']} untouched records, {ft['passed']}/{ft['total']} faulted records")
+    for line in f.get("false_alarm_details", []):
+        print(f"  false alarm {line}")
     for t in f["types"]:
         caught = "+".join(st for st in f["stages"] if t["caught_by"][st]) or "nothing"
         confirmed = "+".join(st for st in f["stages"] if t["confirmed_by"][st])
