@@ -12,13 +12,12 @@ points at PID-7.
 from __future__ import annotations
 
 import html
-import re
 
 from gateway.identifiers.au import IHI_SYSTEM, MEDICARE_SYSTEM, V2_0203
+from gateway.mapping.fhir_json import resource_id
 from gateway.model.canonical import IngestIssue, PatientRecord, SourceRef, Traced
 
 AU_CORE_PATIENT = "http://hl7.org.au/fhir/core/StructureDefinition/au-core-patient"
-FHIR_ID = re.compile(r"[^A-Za-z0-9\-.]")
 
 IDENTIFIER_TYPES = {
     "ihi": {"system": IHI_SYSTEM, "code": "NI", "text": "IHI"},
@@ -27,10 +26,6 @@ IDENTIFIER_TYPES = {
 }
 
 Trace = dict[str, SourceRef]
-
-
-def fhir_id(record_id: str) -> str:
-    return FHIR_ID.sub("-", record_id)[:64]
 
 
 def _whole(ref: SourceRef) -> SourceRef:
@@ -44,7 +39,7 @@ def build_patient(rec: PatientRecord, rules: dict) -> tuple[dict, Trace, list[In
     issues: list[IngestIssue] = []
     patient: dict = {
         "resourceType": "Patient",
-        "id": fhir_id(rec.record_id),
+        "id": resource_id(rec.record_id),
         "meta": {"profile": [AU_CORE_PATIENT]},
     }
     pid_ref = SourceRef(rec.source_file,

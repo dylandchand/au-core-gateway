@@ -74,6 +74,12 @@ def extract_patient(msg: Message, source: str, rules: dict) -> tuple[PatientReco
         issues.append(IngestIssue("error", "ingest.no-pid", "message has no PID segment",
                                   SourceRef(file, msg.msh.line, "PID")))
         return None, issues
+    others = msg.all("PID")[1:]
+    if others:
+        issues.append(IngestIssue("error", "ingest.several-patients",
+                                  f"the message names {len(others) + 1} patients; none is registered rather than "
+                                  "only the first", SourceRef(file, others[0].line, "PID(2)-3")))
+        return None, issues
 
     r = rules["patient"]
     control_id = msg.control_id or f"line{msg.msh.line}"

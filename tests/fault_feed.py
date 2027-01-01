@@ -1,4 +1,4 @@
-"""A small synthetic feed for testing the fault injector: 6 registrations and 8 lab reports,
+"""A small synthetic feed for testing the fault injector: 6 registrations and 18 lab reports,
 built with the fixture generator's own message builders (so it is clean by construction)."""
 
 from __future__ import annotations
@@ -29,5 +29,5 @@ def small_feed(dest: Path) -> Path:
         "\n".join(fx.adt_a04(p, f"A{n:07d}") for n, p in enumerate(people, 1)) + "\n", newline="")
     (dest / "oru" / "oru-001.hl7").write_text(
         "\n".join(fx.oru_r01(people[n % 6], f"R{n:07d}", f"LR{n:08d}", [fx.HBA1C, fx.GLUCOSE])
-                  for n in range(1, 9)) + "\n", newline="")
+                  for n in range(1, 19)) + "\n", newline="")
     return dest

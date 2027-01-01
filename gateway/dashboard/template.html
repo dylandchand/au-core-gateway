@@ -620,7 +620,7 @@ __SITE_FOOTER__
     note: ["Note", "Checks", "Information from the validator that needs no action."],
     ingest: ["Format checks (ingest)", "Gateway", "The first step: reading the lab's message and checking things that can only be judged there, such as a date that does not exist or a number written with a comma."],
     mapping: ["Translation rules (mapping)", "Gateway", "The step that converts the lab's codes into AU Core using a rules file for that lab. A code the rules do not cover is reported, never guessed."],
-    linking: ["Patient matching (linking)", "Gateway", "Filing each lab report against a registered patient: by IHI first, then the lab's MRN, then the Medicare number."],
+    linking: ["Patient matching (linking)", "Gateway", "Filing each lab report against a registered patient: by IHI first, then the lab's MRN, then the Medicare number. If the identifiers point to different people, the report is filed under nobody."],
     orphan: ["Unmatched report (orphan)", "Gateway", "A lab report whose identifiers match no registered patient. Its results cannot be filed, so the gateway flags it instead of guessing who it belongs to."],
     trace: ["Trace", "Gateway", "The gateway's record of which field in the lab's message each value in the AU Core record came from. It is how the page can point at the exact spot of a problem."],
     sample: ["Validated sample", "Gateway", "In large runs, every distinct kind of test result is checked by the validator, plus a fixed share of the rest. Smaller runs check every result."],

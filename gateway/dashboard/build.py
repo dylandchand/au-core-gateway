@@ -51,6 +51,10 @@ EXAMPLE_NAMES: dict[str, str] = {
     "unmapped-sex-code.hl7": "Sex written with an unknown code",
     "lab-orphan-result.hl7": "Lab report for someone never registered",
     "lab-name-mismatch.hl7": "Family name differs from the registration",
+    "lab-several-patients.hl7": "Two patients in one lab message",
+    "lab-mrn-of-another-patient.hl7": "IHI and record number belong to different patients",
+    "lab-ihi-of-another-person.hl7": "IHI is not the registered patient's",
+    "lab-comment-not-carried.hl7": "Result with a comment from the lab",
     "lab-non-numeric-value.hl7": "Result written with a decimal comma",
     "lab-multipart-value.hl7": "Two values in one result",
     "lab-impossible-datetime.hl7": "Result time in month 13",
@@ -114,7 +118,14 @@ LABELS: dict[str, tuple[str, str]] = {
     "ingest.missing-code": ("Result has no test code", "OBX-3 is empty, so nobody can tell which test this is."),
     "ingest.no-results": ("Lab report has no results", "The message has no OBX segments."),
     "ingest.no-pid": ("Message names no patient", "The message has no PID segment."),
-    "ingest.parse-error": ("File could not be read as HL7 v2", "The file is not well-formed HL7 v2."),
+    "ingest.several-patients": ("Message names several patients",
+                                "The gateway reads one patient per message. Filing every result under the first would put "
+                                "other people's results in that record, so nothing in the message was converted."),
+    "ingest.not-carried": ("Lab content not carried over",
+                           "The lab sent something the converted record has no place for, such as a comment, a reference "
+                           "range or an abnormal flag. The result was converted without it, so read the lab's message too."),
+    "ingest.parse-error": ("Not readable as HL7 v2", "This message is not well-formed HL7 v2, so none of it was used. "
+                           "Other messages in the same file were still read."),
     "ingest.bad-encoding": ("File is not UTF-8 text", "The file uses a different text encoding, so it was not read rather than guessing which characters were meant."),
     "ingest.unmapped-identifier": ("Identifier type with no rule",
                                    "The sender's rules file does not say how to map this identifier type, so it was skipped."),
@@ -126,7 +137,10 @@ LABELS: dict[str, tuple[str, str]] = {
                               "The sender used a code the rules file does not translate. The gateway refuses to guess."),
     "link.orphan-result": ("Results for an unregistered patient",
                            "No registered patient has any of this report's identifiers, so the results cannot be filed."),
-    "link.demographic-mismatch": ("Name or birth date differs",
+    "link.conflicting-identifiers": ("Identifiers name different patients",
+                                     "One identifier in this report matches a registered patient and another does not belong to "
+                                     "them. Either could be the mistake, so the results were not filed under anyone."),
+    "link.demographic-mismatch": ("Name, birth date or sex differs",
                                   "The identifier matches a registered patient but the details differ. A person should check it is the right patient."),
 }
 
@@ -150,7 +164,7 @@ def _source_lines(path: Path, cache: dict[Path, list[str]]) -> list[str]:
 def load_resource(path: Path):
     """A resource file for embedding. Decimals become {"$decimal": "2.80"}: a browser's JSON
     parser would turn 2.80 into 2.8, and the page must show the digits as written."""
-    return json.loads(path.read_text(), parse_float=lambda text: {"$decimal": text})
+    return json.loads(path.read_text(encoding="utf-8"), parse_float=lambda text: {"$decimal": text})
 
 
 def select_detail(records: list[dict], always: set[str] = frozenset()) -> set[str]:
@@ -170,7 +184,7 @@ def select_detail(records: list[dict], always: set[str] = frozenset()) -> set[st
 
 def hl7_names() -> dict:
     """Plain names for HL7 segments, fields and components (gateway/hl7_names.json)."""
-    return {k: v for k, v in json.loads(HL7_NAMES.read_text()).items() if not k.startswith("_")}
+    return {k: v for k, v in json.loads(HL7_NAMES.read_text(encoding="utf-8")).items() if not k.startswith("_")}
 
 
 def build_data(report: dict, root: Path, resources: Path,
@@ -330,7 +344,7 @@ def render(data: dict, fragment: bool = False) -> str:
     FHIR narrative) can close the script element early."""
     payload = json.dumps(data, separators=(",", ":"), ensure_ascii=False)
     payload = payload.replace("</", "<\\/").replace("<!--", "<\\!--")
-    page = site.fill(TEMPLATE.read_text(), "results", SECTIONS, site.TECH_SWITCH,
+    page = site.fill(TEMPLATE.read_text(encoding="utf-8"), "results", SECTIONS, site.TECH_SWITCH,
                      "This page reports one run: what was checked, what failed and where.")
     page = page.replace("__GATEWAY_DATA__", payload).replace("__PROVENANCE__", provenance.html(data.get("data_sources", [])))
     if fragment:
@@ -343,7 +357,7 @@ def render(data: dict, fragment: bool = False) -> str:
 
 def build(report_path: Path, html_path: Path, fragment: bool = False,
           sources: dict[str, Path] | None = None) -> dict:
-    report = json.loads(report_path.read_text())
+    report = json.loads(report_path.read_text(encoding="utf-8"))
     data = build_data(report, Path.cwd(), report_path.parent / "resources", sources)
     html_path.parent.mkdir(parents=True, exist_ok=True)
     html_path.write_text(render(data, fragment), encoding="utf-8")

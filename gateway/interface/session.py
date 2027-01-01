@@ -2,17 +2,22 @@
 
 A real interface receives one message at a time and must answer each with an ACK. A Session
 keeps what a receiving system would remember between messages (the patient registrations
-already accepted, so later lab reports can be filed against them) and runs every message
+read so far, so later lab reports can be filed against them) and runs every message
 through the unchanged pipeline (via gateway.inspector.bridge, the same path the Message
 Inspector uses), with the official validator off: an interface acknowledges on the gateway's
 own checks; official validation is a separate step (see gateway/interface/ack.py).
 
+A registration is remembered even when it is answered AE: the patient exists, and a later
+registration for the same patient replaces it (gateway/pipeline.py, _index), so a corrected
+resend takes effect. One with an error never replaces one without.
+
 Out of order is normal: a lab report can arrive before its patient's registration. Such a report
 is answered AE (the gateway's link.orphan-result error, as always) and also held, as interface
-engines do; when a registration is later accepted, every held report is tried again and those
+engines do; when a registration later arrives, every held report is tried again and those
 that now match a patient are filed ("released"), with the gateway's checks run on them afresh.
 A release sends no second ACK: the sender was already answered. The queue is capped (MAX_HELD);
-a report that would overflow it is not held, and its ACK says so.
+a report that would overflow it is not held, its ACK says so, and it is not remembered as seen:
+the sender still has it, and sending it again must process it, not be waved off as a duplicate.
 
 Senders resend: when an ACK is lost on the way back, the same message arrives again. A message
 is known by its sender (MSH-3, MSH-4) and control ID (MSH-10). The same message again, byte for
@@ -66,7 +71,7 @@ class Session:
                  state: Path | None = None):
         self.work = Path(work) if work else Path(tempfile.mkdtemp(prefix="gateway-interface-"))
         self.clock = clock
-        self.registered: list[str] = []     # texts of accepted registrations, in arrival order
+        self.registered: list[str] = []     # texts of the registrations read, in arrival order
         self._seen: set[str] = set()
         self.held: list[dict] = []          # lab reports waiting for their patient, oldest first
         self.seen: dict[str, dict] = {}     # sender + control ID -> what the gateway answered
@@ -138,7 +143,7 @@ class Session:
         issues = record["issues"] if record else []
         code, words = self._verdict(record)
 
-        held = False
+        held = refused = False
         if record and record["kind"] == "lab-report" and any(i["message_id"] == ORPHAN for i in issues):
             kept = text.strip("\r\n")
             if any(h["text"] == kept for h in self.held):
@@ -148,6 +153,7 @@ class Session:
                                   "held_since": when.isoformat(timespec="seconds")})
                 held, words = True, "Held: " + words
             else:
+                refused = True
                 words += f"; not held (queue full at {MAX_HELD})"
         a = acks.build(code, words, ack_id, when, msg)
 
@@ -160,7 +166,7 @@ class Session:
                 self._seen.add(kept)
                 self.registered.append(kept)
                 released = self._release(when, _ids(text))
-        if key:
+        if key and not refused:
             self.seen.pop(key, None)
             self.seen[key] = {"n": n, "code": code, "kind": record["kind"] if record else "unreadable", "digest": digest}
             while len(self.seen) > MAX_SEEN:
@@ -170,7 +176,7 @@ class Session:
         return out | {"held": held, "released": released, "held_count": len(self.held), "duplicate_of": None}
 
     def _check(self, text: str, name: str) -> dict | None:
-        """The gateway's own checks on one message, against the registrations accepted so far."""
+        """The gateway's own checks on one message, against the registrations read so far."""
         context = [(REGISTRATIONS, "\n".join(self.registered))] if self.registered else []
         result = bridge.inspect(text, name, context, self.work)
         return result["records"][0] if result["records"] else None

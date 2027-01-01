@@ -10,7 +10,7 @@ SCRIPTS = Path("scripts")
 
 
 def _constant(script: str, name: str):
-    tree = ast.parse((SCRIPTS / script).read_text())
+    tree = ast.parse((SCRIPTS / script).read_text(encoding="utf-8"))
     for node in tree.body:
         if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == name for t in node.targets):
             return ast.literal_eval(node.value)
@@ -23,8 +23,8 @@ def test_the_table_matches_the_generators():
     assert provenance.QLD_SUBURBS_FEED == len(_constant("synthea_to_hl7.py", "QLD_SUBURBS"))
     # The lab and hospital the table calls placeholders are the ones the generators write.
     for script in ("make_fixtures.py", "synthea_to_hl7.py"):
-        assert "DEMOLAB|QLDDEMO" in (SCRIPTS / script).read_text()
-    assert "DEMOLAB2|QLDDEMO2" in (SCRIPTS / "make_fixtures.py").read_text()   # the second lab
+        assert "DEMOLAB|QLDDEMO" in (SCRIPTS / script).read_text(encoding="utf-8")
+    assert "DEMOLAB2|QLDDEMO2" in (SCRIPTS / "make_fixtures.py").read_text(encoding="utf-8")   # the second lab
 
 
 def test_examples_are_described_from_the_fixtures_themselves():

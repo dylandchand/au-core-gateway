@@ -145,39 +145,66 @@ def text_lines(text: str) -> list[str]:
     return text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
 
 
-def parse_text(text: str, file: str = "<memory>") -> list[Message]:
-    """Split a file's text into messages, numbering lines as text_lines() does."""
+def split_text(text: str, file: str = "<memory>") -> tuple[list[Message], list[HL7ParseError]]:
+    """Every message that can be read, and one error for each that cannot. Lines are numbered as
+    text_lines() does. A line that is not a segment spoils the whole message it sits in (a value
+    may have been cut in two), so that message is left out entirely; the next MSH starts afresh."""
     messages: list[Message] = []
+    errors: list[HL7ParseError] = []
     current: list[Segment] = []
     enc: Encoding | None = None
-    lines = text_lines(text)
-    for line_no, line_text in enumerate(lines, start=1):
+    spoilt = False
+    for line_no, line_text in enumerate(text_lines(text), start=1):
         line_text = line_text.rstrip()
         if not line_text:
             continue
-        if line_text.startswith("MSH"):
+        starts = line_text.startswith("MSH")
+        if starts:
             if current:
                 messages.append(Message(current, file))
-            enc = _encoding_from_msh(line_text, line_no)
-            current = []
-        elif enc is None:
-            raise HL7ParseError(f"segment {line_text[:3]!r} before any MSH", line_no)
-        name = line_text[:3]
-        if not SEGMENT_NAME.match(name) or (len(line_text) > 3 and line_text[3] != enc.field):
-            raise HL7ParseError(f"not a segment: {line_text[:20]!r}", line_no)
+            current, spoilt = [], False
+        elif spoilt:
+            continue                       # the rest of a message already reported
+        try:
+            if starts:
+                enc = _encoding_from_msh(line_text, line_no)
+            elif enc is None:
+                raise HL7ParseError(f"segment {line_text[:3]!r} before any MSH", line_no)
+            name = line_text[:3]
+            if not SEGMENT_NAME.match(name) or (len(line_text) > 3 and line_text[3] != enc.field):
+                raise HL7ParseError(f"not a segment: {line_text[:20]!r}", line_no)
+        except HL7ParseError as exc:
+            errors.append(exc)
+            current, spoilt = [], True
+            continue
         current.append(Segment(name, line_text.split(enc.field), line_no, enc))
     if current:
         messages.append(Message(current, file))
+    return messages, errors
+
+
+def parse_text(text: str, file: str = "<memory>") -> list[Message]:
+    """The messages in a text that must be readable throughout: raises on the first problem."""
+    messages, errors = split_text(text, file)
+    if errors:
+        raise errors[0]
     return messages
 
 
-def parse_file(path: Path) -> list[Message]:
-    """UTF-8, with or without the byte order mark some Windows tools add."""
+def read_text(path: Path) -> str:
+    """A file's text: UTF-8, with or without the byte order mark some Windows tools add."""
     data = path.read_bytes()
     try:
-        text = data.decode("utf-8-sig")
+        return data.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
         line = data[:exc.start].replace(b"\r\n", b"\n").replace(b"\r", b"\n").count(b"\n") + 1
         raise HL7EncodingError(f"not UTF-8 text (byte 0x{data[exc.start]:02X}); the file was not read "
                                "rather than guessing its encoding", line) from None
-    return parse_text(text, file=path.name)
+
+
+def parse_file(path: Path) -> list[Message]:
+    return parse_text(read_text(path), file=path.name)
+
+
+def split_file(path: Path) -> tuple[list[Message], list[HL7ParseError]]:
+    return split_text(read_text(path), file=path.name)

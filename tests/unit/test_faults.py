@@ -10,7 +10,7 @@ from gateway.ingest.hl7v2 import parse_file
 from tests.fault_feed import ROOT, load_script, small_feed
 
 inject = load_script("inject_faults")
-EXPECT = yaml.safe_load((ROOT / "fixtures" / "expectations.yaml").read_text())["faults"]
+EXPECT = yaml.safe_load((ROOT / "fixtures" / "expectations.yaml").read_text(encoding="utf-8"))["faults"]
 
 # Each scale fault type and the hand-written fixture that proves the same detection.
 FIXTURE_FOR = {
@@ -24,6 +24,9 @@ FIXTURE_FOR = {
     "impossible-result-time": "lab-impossible-datetime.hl7",
     "unmapped-status": "obs-unmapped-status.hl7",
     "name-mismatch": "lab-name-mismatch.hl7",
+    "second-patient": "lab-several-patients.hl7",
+    "ihi-of-another-person": "lab-ihi-of-another-person.hl7",
+    "comment-added": "lab-comment-not-carried.hl7",
 }
 
 
@@ -68,6 +71,8 @@ CHANGED_AT = {
     "orphan-result": ("PID", 3, None, None), "bad-loinc-check-digit": ("OBX", 3, 1, 1),
     "non-numeric-value": ("OBX", 5, None, None), "impossible-result-time": ("OBX", 14, None, None),
     "unmapped-status": ("OBX", 11, None, None), "name-mismatch": ("PID", 5, 1, 1),
+    "second-patient": ("PID", 3, None, None), "ihi-of-another-person": ("PID", 3, 1, 1),
+    "comment-added": ("NTE", 3, None, None),
 }
 
 

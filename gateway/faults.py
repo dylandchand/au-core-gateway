@@ -28,7 +28,7 @@ STAGES = ["ingest", "mapping", "validator", "link"]       # pipeline order
 
 
 def load_ledger(path: Path) -> dict:
-    return json.loads(Path(path).read_text())
+    return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
 def alarm(issue: dict) -> bool:

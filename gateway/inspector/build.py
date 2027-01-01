@@ -116,10 +116,10 @@ def recorded(report: dict) -> dict:
 
 
 def build(out_dir: Path, report_path: Path | None = None, allow_substituted: bool = False) -> Path:
-    cfg = tomllib.loads((ROOT / "versions.toml").read_text())
+    cfg = tomllib.loads((ROOT / "versions.toml").read_text(encoding="utf-8"))
     rec = None
     if report_path is not None:
-        report = json.loads(Path(report_path).read_text())
+        report = json.loads(Path(report_path).read_text(encoding="utf-8"))
         if report.get("package_substitutions") and not allow_substituted:
             raise SystemExit("refusing a report made with stand-in packages (package_substitutions); "
                              "its validator findings must not be published")
@@ -133,11 +133,11 @@ def build(out_dir: Path, report_path: Path | None = None, allow_substituted: boo
         "bundle": zipped,
     }
     payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/").replace("<!--", "<\\!--")
-    page = site.fill(PAGE.read_text(), "inspector", SECTIONS, site.TECH_SWITCH,
+    page = site.fill(PAGE.read_text(encoding="utf-8"), "inspector", SECTIONS, site.TECH_SWITCH,
                      "This page runs the gateway's own code on a message, in your browser.")
     page = page.replace("__PYODIDE_VERSION__", cfg["inspector"]["pyodide"]).replace("__INSPECTOR_DATA__", payload)
     # The examples it offers are the project's fixtures: say where they come from.
     sources = provenance.describe([examples.FIXTURES / group for group in examples.GROUPS])
     page = page.replace("__PROVENANCE__", provenance.html(sources))
-    (out_dir / "index.html").write_text(page)
+    (out_dir / "index.html").write_text(page, encoding="utf-8")
     return out_dir / "index.html"

@@ -24,8 +24,8 @@ from gateway.inspector import bridge, build  # noqa: E402
 
 
 def main(pyodide_dir: str) -> int:
-    pinned = tomllib.loads((ROOT / "versions.toml").read_text())["inspector"]["pyodide"]
-    found = json.loads((Path(pyodide_dir) / "package.json").read_text())["version"]
+    pinned = tomllib.loads((ROOT / "versions.toml").read_text(encoding="utf-8"))["inspector"]["pyodide"]
+    found = json.loads((Path(pyodide_dir) / "package.json").read_text(encoding="utf-8"))["version"]
     if found != pinned:
         print(f"pyodide {found} found, {pinned} pinned in versions.toml")
         return 1
@@ -33,13 +33,13 @@ def main(pyodide_dir: str) -> int:
         site = Path(tmp) / "site"
         build.build(site)
         run = subprocess.run(["node", str(ROOT / "scripts" / "inspector_pyodide.mjs"), pyodide_dir, str(site),
-                              str(ROOT / "fixtures")], capture_output=True, text=True, check=True)
+                              str(ROOT / "fixtures")], capture_output=True, text=True, encoding="utf-8", check=True)
         browser = json.loads(run.stdout)
         reg = ROOT / "fixtures" / "golden" / "clean-patients.hl7"
         bad = 0
         for f in sorted((ROOT / "fixtures").glob("*/*.hl7")):
             text = f.read_text(encoding="utf-8")
-            ctx = [(reg.name, reg.read_text())] if f.name != reg.name and "|ORU^" in text else []
+            ctx = [(reg.name, reg.read_text(encoding="utf-8"))] if f.name != reg.name and "|ORU^" in text else []
             native = bridge.inspect(text, f.name, ctx, Path(tmp) / "native")
             if json.loads(json.dumps(native, ensure_ascii=False)) != browser[f.name]:
                 print(f"DIFFERENT: {f.name}")

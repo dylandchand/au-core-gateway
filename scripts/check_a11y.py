@@ -118,12 +118,12 @@ def set_aside(rule: str, node: dict) -> str | None:
 
 
 def main(site: str, axe_dir: str, pyodide_dir: str) -> int:
-    pinned = tomllib.loads((ROOT / "versions.toml").read_text())["accessibility_check"]["axe_core"]
-    found = json.loads((Path(axe_dir) / "package.json").read_text())["version"]
+    pinned = tomllib.loads((ROOT / "versions.toml").read_text(encoding="utf-8"))["accessibility_check"]["axe_core"]
+    found = json.loads((Path(axe_dir) / "package.json").read_text(encoding="utf-8"))["version"]
     if found != pinned:
         print(f"axe-core {found} found, {pinned} pinned in versions.toml")
         return 1
-    axe = (Path(axe_dir) / "axe.min.js").read_text()
+    axe = (Path(axe_dir) / "axe.min.js").read_text(encoding="utf-8")
     gha = os.environ.get("GITHUB_ACTIONS") == "true"
     findings: dict[tuple, dict] = {}       # (page, rule, element) -> finding, with every view/state seen
 

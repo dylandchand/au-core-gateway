@@ -20,7 +20,7 @@ GROUPS = ("golden", "faults")
 
 
 def load(path: Path = EXPECTATIONS) -> dict:
-    return yaml.safe_load(Path(path).read_text())
+    return yaml.safe_load(Path(path).read_text(encoding="utf-8"))
 
 
 def group_of(file: Path, fixtures: Path) -> str | None:

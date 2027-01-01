@@ -106,12 +106,12 @@ def normalise_npm_r4_core(target: Path) -> int:
     pkg = target / "package"
     removed = 0
     for path in pkg.glob("StructureDefinition-*.*.json"):
-        sd = json.loads(path.read_text())
+        sd = json.loads(path.read_text(encoding="utf-8"))
         if "." in sd.get("id", "") and sd.get("kind") == "logical":
             path.unlink()
             removed += 1
     (pkg / ".index.json").unlink(missing_ok=True)
-    with (CACHE / "SUBSTITUTIONS.txt").open("a") as log:
+    with (CACHE / "SUBSTITUTIONS.txt").open("a", encoding="utf-8") as log:
         log.write(f"hl7.fhir.r4.core#4.0.1 from npm: removed {removed} data-element logical models\n")
     return removed
 
@@ -127,7 +127,7 @@ def write_stub(name: str, version: str, pinned: str) -> None:
         "description": f"LOCAL STUB: content provided by pinned {name}#{pinned}",
         "dependencies": {},
     }, indent=2))
-    with (CACHE / "SUBSTITUTIONS.txt").open("a") as log:
+    with (CACHE / "SUBSTITUTIONS.txt").open("a", encoding="utf-8") as log:
         log.write(f"{name}#{version} -> empty stub (content from pinned {name}#{pinned})\n")
 
 
@@ -159,7 +159,7 @@ def fetch_one(name: str, version: str, pins: dict[str, str], allow_substitutes: 
             return f"  STUB     {name}#{version}  (content from pinned {pinned}#{pins[pinned]})"
         nearest = npm_latest(name)
         install(name, version, from_npm(name, nearest))
-        with (CACHE / "SUBSTITUTIONS.txt").open("a") as log:
+        with (CACHE / "SUBSTITUTIONS.txt").open("a", encoding="utf-8") as log:
             log.write(f"{name}#{version} <- content of {nearest}\n")
         return f"  SUBST    {name}#{version}  <- content of {nearest}"
     except (urllib.error.URLError, LookupError, ValueError, OSError, KeyError) as exc:
@@ -169,7 +169,7 @@ def fetch_one(name: str, version: str, pins: dict[str, str], allow_substitutes: 
 def main() -> int:
     allow_substitutes = "--allow-substitutes" in sys.argv[1:]
     extra = [a for a in sys.argv[1:] if "#" in a]  # e.g. hl7.terminology.r4#6.2.0
-    config = tomllib.loads((ROOT / "versions.toml").read_text())
+    config = tomllib.loads((ROOT / "versions.toml").read_text(encoding="utf-8"))
     pins = {**config["packages"], **config.get("support_packages", {})}
     results = [fetch_one(n, v, pins, allow_substitutes) for n, v in pins.items()]
     results += [fetch_one(*a.split("#", 1), pins, allow_substitutes) for a in extra]

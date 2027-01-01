@@ -122,8 +122,8 @@ def test_the_first_lab_takes_only_its_own_mrns(tmp_path):
 def test_a_local_code_is_translated_to_loinc_and_keeps_the_senders_name(tmp_path):
     out = tmp_path / "out"
     run(tmp_path, adt(), oru(JANE))
-    [obs] = [yaml.safe_load(p.read_text()) for p in (out / "resources").glob("*.json")
-             if '"Observation"' in p.read_text()]
+    [obs] = [yaml.safe_load(p.read_text(encoding="utf-8")) for p in (out / "resources").glob("*.json")
+             if '"Observation"' in p.read_text(encoding="utf-8")]
     assert obs["code"] == {"coding": [{"system": LOINC, "code": "2339-0",
                                        "display": "Glucose [Mass/volume] in Blood"}],
                            "text": "Glucose, blood"}
@@ -138,7 +138,7 @@ def test_a_local_code_missing_from_the_table_is_not_guessed(tmp_path):
 
 @pytest.mark.parametrize("path", sorted(routing.RULES_DIR.glob("*.yaml")), ids=lambda p: p.stem)
 def test_every_translation_target_is_a_valid_loinc_code(path):
-    fhir = yaml.safe_load(path.read_text())["lab_results"]["fhir"]
+    fhir = yaml.safe_load(path.read_text(encoding="utf-8"))["lab_results"]["fhir"]
     for system, table in fhir.get("local_codes", {}).items():
         for local, target in table.items():
             assert target["system"] in fhir["coding_systems"], (local, target)

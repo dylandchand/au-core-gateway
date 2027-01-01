@@ -15,7 +15,7 @@ from gateway import pipeline
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "fixtures"
-EXPECT = yaml.safe_load((FIXTURES / "expectations.yaml").read_text())
+EXPECT = yaml.safe_load((FIXTURES / "expectations.yaml").read_text(encoding="utf-8"))
 
 pytestmark = pytest.mark.validator
 

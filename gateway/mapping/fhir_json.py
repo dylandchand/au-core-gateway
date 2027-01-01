@@ -8,8 +8,24 @@ carried as `Decimal` strings and written into the JSON exactly as received.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+
+_NOT_IN_ID = re.compile(r"[^A-Za-z0-9\-.]")
+ID_MAX = 64          # FHIR R4 datatypes, id: 1 to 64 of A-Z a-z 0-9 - .
+
+
+def resource_id(name: str) -> str:
+    """A FHIR id for a record name. A name that fits is used as it is. One that is too long or
+    holds other characters is shortened or cleaned, which can make two names alike, so it ends
+    with a digest of the whole name: two records never share an id and overwrite each other."""
+    cleaned = _NOT_IN_ID.sub("-", name)
+    if cleaned == name and len(name) <= ID_MAX:
+        return name
+    digest = hashlib.sha256(name.encode("utf-8")).hexdigest()[:12]
+    return f"{cleaned[:ID_MAX - len(digest) - 1]}-{digest}"
+
 
 _MARK = "\ue000num\ue000"   # private-use characters: JSON leaves them as they are
 _RAW = re.compile('"' + re.escape(_MARK) + r'(-?\d+(?:\.\d+)?)"')

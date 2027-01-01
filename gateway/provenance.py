@@ -49,10 +49,10 @@ def describe(inputs: list[Path]) -> list[dict]:
             pass
         manifest = folder / MANIFEST
         if manifest.is_file():
-            entry = json.loads(manifest.read_text()) | {"path": shown}
+            entry = json.loads(manifest.read_text(encoding="utf-8")) | {"path": shown}
             ledger = folder / "faults.json"
             if ledger.is_file():
-                faults = json.loads(ledger.read_text())
+                faults = json.loads(ledger.read_text(encoding="utf-8"))
                 entry["planted"] = faults.get("faulted_messages", len(faults.get("faults", [])))
                 entry["fault_seed"] = faults.get("seed")
             out.append(entry)

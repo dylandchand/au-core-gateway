@@ -12,7 +12,7 @@ from gateway.interface import ack as acks
 from gateway.interface.session import Session
 from gateway.monitor import build
 
-EXPECT = yaml.safe_load(Path("fixtures/expectations.yaml").read_text())
+EXPECT = yaml.safe_load(Path("fixtures/expectations.yaml").read_text(encoding="utf-8"))
 
 
 def _data(html):
@@ -21,7 +21,7 @@ def _data(html):
 
 def test_page_is_complete_and_carries_the_gateway(tmp_path):
     page = build.build(tmp_path)
-    html = page.read_text()
+    html = page.read_text(encoding="utf-8")
     assert not re.findall(r"__[A-Z_]+__", html), "a placeholder was left unfilled"
     names = zipfile.ZipFile(tmp_path / "gateway.zip").namelist()
     assert any(n.endswith("gateway/interface/session.py") for n in names)
@@ -40,13 +40,13 @@ def test_staged_message_faults_are_the_projects_own_fixtures():
         if sc["kind"] != "send" or sc["id"] in ("a03", "resend"):
             continue
         name = next(f for f in Path("fixtures/faults").glob("*.hl7")
-                    if build.split_messages(f.read_text())[0] == sc["text"])
+                    if build.split_messages(f.read_text(encoding="utf-8"))[0] == sc["text"])
         assert EXPECT["faults"][name.name]["errors"], f"{name.name} has no expected error"
     ihi = next(sc for sc in build.scenarios() if sc["id"] == "ihi")
-    assert ihi["text"] == build.split_messages(Path("fixtures/faults/ihi-bad-check-digit.hl7").read_text())[0]
+    assert ihi["text"] == build.split_messages(Path("fixtures/faults/ihi-bad-check-digit.hl7").read_text(encoding="utf-8"))[0]
     # The resend is the clean example lab report, sent twice.
     resend = next(sc for sc in build.scenarios() if sc["id"] == "resend")
-    golden = build.split_messages(Path("fixtures/golden/lab-results.hl7").read_text())
+    golden = build.split_messages(Path("fixtures/golden/lab-results.hl7").read_text(encoding="utf-8"))
     assert resend["text"] == resend["then"] and resend["text"] in golden
     # "accepted, but the validator rejects it": the validator error is in the expectations
     assert EXPECT["faults"]["ihi-bad-check-digit.hl7"]["errors"][0]["id"].endswith("#inv-ihi-value-2")
@@ -72,10 +72,10 @@ def _feed_dir(tmp_path):
     decimal comma, and a ledger that plants it plus a fault only the official validator catches."""
     (tmp_path / "adt").mkdir(parents=True)
     (tmp_path / "oru").mkdir()
-    (tmp_path / "adt" / "a.hl7").write_text(Path("fixtures/golden/clean-patients.hl7").read_text())
-    (tmp_path / "oru" / "o.hl7").write_text(Path("fixtures/golden/lab-results.hl7").read_text() + "\n"
-                                            + Path("fixtures/faults/lab-non-numeric-value.hl7").read_text())
-    fault_id = "o-" + build.split_messages(Path("fixtures/faults/lab-non-numeric-value.hl7").read_text())[0] \
+    (tmp_path / "adt" / "a.hl7").write_text(Path("fixtures/golden/clean-patients.hl7").read_text(encoding="utf-8"))
+    (tmp_path / "oru" / "o.hl7").write_text(Path("fixtures/golden/lab-results.hl7").read_text(encoding="utf-8") + "\n"
+                                            + Path("fixtures/faults/lab-non-numeric-value.hl7").read_text(encoding="utf-8"))
+    fault_id = "o-" + build.split_messages(Path("fixtures/faults/lab-non-numeric-value.hl7").read_text(encoding="utf-8"))[0] \
         .split("\r")[0].split("|")[9]
     ledger = {"types": [
         {"name": "non-numeric-value", "what": "decimal comma", "expect": [{"category": "error", "id": "ingest.bad-numeric"}]},

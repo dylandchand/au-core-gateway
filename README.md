@@ -6,7 +6,7 @@
 Translates the HL7 v2 messages a pathology lab sends into Australia's national FHIR standard,
 **AU Core 2.0.0**, has the **official HL7 FHIR validator** check every record, files every lab
 result against the right patient, and traces every problem back to the exact field in the lab's
-original message. A seeded fault injector breaks 250 messages in ten realistic ways, and the
+original message. A seeded fault injector breaks 25 messages in each of thirteen realistic ways, and the
 gateway must find every one at the field that was changed.
 
 In August 2026 the Australian Digital Health Agency announced AU Core (with AU CDI) as the
@@ -35,7 +35,7 @@ synthetic Queensland patients:
 | Patient registrations that conform to AU Core | **1,156 of 1,156** |
 | Lab reports filed against the right patient | **16,033 of 16,033** |
 | Test results translated into AU Core Observations | **384,727**, all of which pass the official validator (every kind checked on every push, every one weekly) |
-| Planted mistakes found at the exact field | **250 of 250** (10 kinds × 25) |
+| Planted mistakes found at the exact field | **250 of 250** (10 kinds × 25; three more kinds were added after this run) |
 | False alarms on untouched records / findings outside the changed field | **0 / 0** |
 | Time for the whole population | 25 s reading and translating, 71 s validating |
 
@@ -169,8 +169,8 @@ highlighted in the message: red for an error, amber for a warning, the same on e
 - **Held, then filed.** A lab report whose patient is not registered yet is answered `AE` (as
   always) and held, as interface engines do. When a registration arrives, the held reports that
   share an identifier with it are checked again and filed; the page lists what is waiting and logs
-  each filing. A filing sends no second ACK. The queue is capped at 500, and an ACK says when a
-  report could not be held.
+  each filing. A filing sends no second ACK. The queue is capped at 500; an ACK says when a
+  report could not be held, and sending it again processes it.
 - **Resends are recognised.** A message is known by its sender (`MSH-3`, `MSH-4`) and control ID
   (`MSH-10`). The same message again is answered with the original's code and processed once; a
   different message reusing a control ID is processed with a warning at `MSH-10`.
@@ -208,8 +208,8 @@ Or with Python 3.11+ and Java 17+:
 
 ```bash
 make setup        # Python deps, official validator, pinned FHIR packages
-make test         # 180 unit tests, no Java, under a second
-make validate     # 32 integration tests against the real validator, ~2-3 min
+make test         # unit tests, no Java, seconds
+make validate     # integration tests against the real validator, ~2-3 min
 make demo         # all fixtures; report and dashboard in out/
 make scale        # 1,000-patient Synthea population, end to end, round trip, fault test (~6 min)
 make demo-faults  # the population with 250 planted mistakes; dashboard in out/faulted/
@@ -263,7 +263,7 @@ Each OBX becomes an `au-core-diagnosticresult-path` Observation for the linked p
 | `code` | OBX-3 | LOINC when OBX-3.3 is `LN`, check digit verified; an unknown coding system keeps the text and is flagged |
 | `subject` | linking | the Patient the report was matched to |
 | `effectiveDateTime` | OBX-14 | without inventing precision or a timezone |
-| `valueQuantity` / `valueString` | OBX-2, -5, -6 | the exact digits (`2.80` stays `2.80`); units exactly as sent; a value with several parts is an error, never cut short |
+| `valueQuantity` / `valueString` | OBX-2, -5, -6 | the exact digits (`2.80` stays `2.80`); units exactly as sent (a text result cannot hold one, so it is reported); a value with several parts is an error, never cut short |
 
 Results with a format problem, and the results of a report that matches no patient, are reported
 and not translated. Small runs validate every Observation. On every push the population run
@@ -272,8 +272,8 @@ plus a fixed sample; the weekly **full validation** checks all 384,727 one by on
 
 ## How it is proven
 
-**Fixtures are a contract.** `scripts/make_fixtures.py` generates, from a fixed seed, 2 golden
-files (5 patients, 2 lab reports) that must pass with zero errors and 17 fault files that each
+**Fixtures are a contract.** `scripts/make_fixtures.py` generates, from a fixed seed, 3 golden
+files (5 patients, 4 lab reports from two labs) that must pass with zero errors and 25 fault files that each
 break exactly one thing. `fixtures/expectations.yaml` records the exact error and HL7 field each
 must produce, and the integration tests (real validator, never mocked) require an exact match:
 every expected error at its field, and nothing else.
@@ -291,6 +291,10 @@ every expected error at its field, and nothing else.
 | Sex code `X` | `mapping.unmapped-code` + missing gender | PID-8 |
 | Lab report for an unregistered patient | `link.orphan-result` | PID-3 |
 | Same IHI, different family name | warning `link.demographic-mismatch` | PID-5[1].1 |
+| One patient's IHI with another patient's MRN | `link.conflicting-identifiers` (filed under neither) | PID-3[3] |
+| A valid IHI that is not the registered patient's | `link.conflicting-identifiers` | PID-3[1] |
+| Two patients in one lab message | `ingest.several-patients` (nothing converted) | PID(2)-3 |
+| A comment from the lab (NTE) | warning `ingest.not-carried` (the result converts without it) | NTE(1)-3 |
 | Numeric result written `6,1` | `ingest.bad-numeric` | OBX(2)-5 |
 | Result value with two parts (`5.6~6.1`) | `ingest.unsupported-value` | OBX(1)-5 |
 | Result time in month 13 | `ingest.bad-datetime` | OBX(1)-14 |
@@ -318,8 +322,11 @@ this, field included).
 | One result time set to month 13 | format checks |
 | One result status `F` changed to `Z` | translation rules; the validator confirms when it sees the Observation |
 | Family name differs from the registration | patient matching |
+| A second patient's result added to the message | format checks |
+| IHI replaced with another person's valid IHI | patient matching |
+| A comment from the lab added under a result | format checks |
 
-The validator raises an issue for four of the ten kinds; the other six are caught only by the
+The validator raises an issue for four of the thirteen kinds; the other nine are caught only by the
 gateway's own checks before and after it. CI requires 100% detection, 0 false alarms and 0
 collateral on every push. False alarms are counted on every untouched record; on push runs
 their test results reach the validator by sample, and the weekly full validation checks every
@@ -362,6 +369,15 @@ the same inputs, matched on record, issue and HL7 field, and exits 1 if anything
 - **Partial dates stay partial; timezones are never guessed.** `1980` never becomes `1980-01-01`.
 - **Linking prefers the strongest identifier**: IHI, then the lab's MRN, then Medicare. A report
   that matches nobody is flagged, never attached to a best guess.
+- **Identifiers must agree.** If a report's identifiers belong to two registered patients, or its
+  valid IHI is not the one the matched patient is registered with, it is filed under nobody
+  (`link.conflicting-identifiers`). A Medicare number counts only with its individual reference
+  number (the 11th digit), because a family can share a card. A different name, birth date or sex
+  is a warning.
+- **The latest registration counts.** An update or a corrected resend replaces what was known of a
+  patient; a registration with an error never replaces one without.
+- **One patient per message.** HL7 lets one lab message report on several patients. The gateway does
+  not split them: it converts nothing and says so.
 - **An MRN matches only within the organisation that issued it.** IHI and Medicare numbers are
   national; an MRN is not, so the same number from two labs can be two people. Adding the second
   lab exposed that matching used the number alone, which would have filed one person's results
@@ -377,15 +393,18 @@ the same inputs, matched on record, issue and HL7 field, and exits 1 if anything
 ## Limits
 
 - Results are not grouped into a pathology report (AU Base `au-pathologyreport`; AU Core 2.0.0 has
-  no DiagnosticReport profile), and reference ranges and abnormal flags are not
-  carried (the synthetic feed has none, and none are invented).
+  no DiagnosticReport profile). Comments (NTE), reference ranges, abnormal flags, sub-IDs,
+  probabilities, observation methods and the unit of a text result are not carried into the record;
+  each one the lab sends is reported as `ingest.not-carried`, so it is never lost without a word.
+  Order details (OBR) and other segments are not carried, and not reported.
 - With no terminology server, codes are not checked against LOINC, UCUM or the Australian value
   sets in NCTS (which needs registration). A mistyped LOINC code is caught by its check digit; a
   well-formed code that does not exist is not. These are counted as *could not check*.
 - Coded result values (CE/CWE) and other multi-part values are reported, not translated.
 - Input files must be UTF-8 (a byte order mark is fine). A file in another encoding is reported
   as `ingest.bad-encoding` at the line of the first unreadable byte, never decoded by guesswork;
-  the rest of the run carries on. MLLP framing from live feeds is removed before parsing.
+  the rest of the run carries on. One message that is not valid HL7 is reported by itself, and the
+  others in its file are still read. MLLP framing from live feeds is removed before parsing.
 - Synthea's demographics are American; identity and addresses are localised, disease patterns and
   units are not.
 - Two synthetic senders. The second lab's differences are plausible patterns, not a copy of any

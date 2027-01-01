@@ -163,3 +163,33 @@ faults:
     errors: []
     warnings:
       - {id: "ingest.datetime-no-timezone", at: "OBX(1)-14"}
+
+  # --- The wrong patient, and content left behind ------------------------------------------
+
+  lab-several-patients.hl7:
+    why: HL7 v2.4 lets one ORU^R01 report on several patients (the PID group repeats). The gateway
+      reads one patient per message, and filing every OBX under the first PID would put the second
+      person's result in the first person's record, so nothing is converted
+    errors:
+      - {id: "ingest.several-patients", at: "PID(2)-3"}
+
+  lab-mrn-of-another-patient.hl7:
+    why: the IHI and Medicare number are one registered patient's and the MRN is another's. Either
+      could be the mistake, so the report is filed under neither
+    errors:
+      - {id: "link.conflicting-identifiers", at: "PID-3[3]"}
+
+  lab-ihi-of-another-person.hl7:
+    why: the MRN and Medicare number match a registered patient, but the IHI is valid and is not the
+      one they are registered with. An IHI belongs to one person, so the identifiers disagree about
+      who this is and the report is not filed
+    errors:
+      - {id: "link.conflicting-identifiers", at: "PID-3[1]"}
+
+  lab-comment-not-carried.hl7:
+    why: the lab added a comment (NTE) that changes how the result should be read. The result itself
+      converts and conforms, which is the danger; only the gateway's warning shows the comment was
+      left behind
+    errors: []
+    warnings:
+      - {id: "ingest.not-carried", at: "NTE(1)-3"}

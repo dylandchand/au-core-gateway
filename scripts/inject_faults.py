@@ -36,6 +36,7 @@ from gateway.identifiers.loinc import FORMAT as LOINC_FORMAT  # noqa: E402
 
 SEED = 20261019
 AU_IHI = "http://hl7.org.au/fhir/StructureDefinition/au-ihi#"
+COMMENT = "Specimen haemolysed; interpret with care"
 DIFFERENT_FAMILY = "SOMEBODYELSE"       # never a Synthea surname (they are mixed-case words)
 
 
@@ -183,6 +184,37 @@ def name_mismatch(msg, rng):
     return Change("PID-5[1].1", before, DIFFERENT_FAMILY)
 
 
+def second_patient(msg, rng):
+    """Another person's result added to the message, as HL7 allows (the PID group repeats)."""
+    i, f = seg_fields(msg, "PID")
+    _, obr = seg_fields(msg, "OBR")
+    _, obx = seg_fields(msg, "OBX")
+    f[3] = (f"{make_ihi(rng)}^^^AUSHIC^NI~{make_medicare(rng)}^^^AUSHIC^MC"
+            f"~ZZ{rng.randint(100000, 999999)}^^^DEMOLAB^MR")
+    f[5] = f"{DIFFERENT_FAMILY}^SOMEBODY^^^^^L"
+    end = max(k for k, seg in enumerate(msg) if seg) + 1        # before the empty piece after the last \r
+    msg[end:end] = ["|".join(f), "|".join(obr), "|".join(obx)]
+    return Change("PID(2)-3", "", f[3])
+
+
+def ihi_of_another_person(msg, rng):
+    i, f = seg_fields(msg, "PID")
+    reps = f[3].split("~")
+    if len(reps) < 2 or not reps[0].endswith("^^^AUSHIC^NI"):
+        raise Skip("no IHI next to another identifier")
+    before, after = reps[0].split("^")[0], make_ihi(rng)
+    reps[0] = f"{after}^^^AUSHIC^NI"
+    f[3] = "~".join(reps)
+    put(msg, i, f)
+    return Change("PID-3[1]", before, after)
+
+
+def comment_added(msg, rng):
+    _, i, _ = _pick_obx(msg, rng, lambda f: f[5] != "")
+    msg.insert(i + 1, f"NTE|1|L|{COMMENT}")
+    return Change("NTE(1)-3", "", COMMENT)
+
+
 @dataclass
 class FaultType:
     name: str
@@ -214,7 +246,15 @@ CATALOGUE = [
               [("error", "mapping.unmapped-code")], unmapped_status),
     FaultType("name-mismatch", "oru", "family name differs from the registration",
               [("warning", "link.demographic-mismatch")], name_mismatch),
+    # Added last, so the messages the kinds above pick, and what they change, stay the same.
+    FaultType("second-patient", "oru", "a second patient's result added to the same message",
+              [("error", "ingest.several-patients")], second_patient),
+    FaultType("ihi-of-another-person", "oru", "IHI replaced with another person's valid IHI",
+              [("error", "link.conflicting-identifiers")], ihi_of_another_person),
+    FaultType("comment-added", "oru", "a comment from the lab added under one result",
+              [("warning", "ingest.not-carried")], comment_added),
 ]
+FRESH_IDENTIFIERS = {"orphan-result", "ihi-of-another-person"}      # must belong to nobody in the feed
 
 
 # ---------------------------------------------------------------- feed handling
@@ -240,14 +280,12 @@ def control_id(msg: list[str]) -> str:
     return msg[0].split("|")[9]
 
 
+def _identifiers(msg: list[str]) -> set[str]:
+    return {rep.split("^")[0] for seg in msg if seg.startswith("PID|") for rep in seg.split("|")[3].split("~")} - {""}
+
+
 def registered_identifiers(files) -> set[str]:
-    ids = set()
-    for rel, messages in files.items():
-        for m in messages:
-            for seg in m:
-                if seg.startswith("PID|"):
-                    ids.update(rep.split("^")[0] for rep in seg.split("|")[3].split("~"))
-    return ids
+    return set().union(*(_identifiers(m) for messages in files.values() for m in messages))
 
 
 def inject(feed: Path, dest: Path, per_type: int, seed: int = SEED) -> dict:
@@ -264,6 +302,7 @@ def inject(feed: Path, dest: Path, per_type: int, seed: int = SEED) -> dict:
         rng.shuffle(pool)
 
     taken: set[tuple[Path, int]] = set()
+    broken_registrations: set[str] = set()       # identifiers of patients whose registered IHI was changed
     faults = []
     for ft in CATALOGUE:
         done = 0
@@ -277,8 +316,14 @@ def inject(feed: Path, dest: Path, per_type: int, seed: int = SEED) -> dict:
                 change = ft.break_it(msg, rng)
             except Skip:
                 continue
-            if ft.name == "orphan-result" and {r.split("^")[0] for r in change.after.split("~")} & known_ids:
+            # Only a sound registration can show that an IHI is not the patient's: one whose own IHI
+            # was broken above has nothing valid to compare with.
+            if ft.name == "ihi-of-another-person" and _identifiers(msg) & broken_registrations:
                 continue
+            if ft.name in FRESH_IDENTIFIERS and {r.split("^")[0] for r in change.after.split("~")} & known_ids:
+                continue
+            if ft.applies_to == "adt" and change.at.startswith("PID-3"):
+                broken_registrations |= _identifiers(files[rel][k])
             files[rel][k] = msg
             taken.add((rel, k))
             done += 1
@@ -306,7 +351,7 @@ def inject(feed: Path, dest: Path, per_type: int, seed: int = SEED) -> dict:
                    "expect": [{"category": c, "id": i} for c, i in ft.expect]} for ft in CATALOGUE],
         "faults": faults,
     }
-    (dest / "faults.json").write_text(json.dumps(ledger, indent=1) + "\n")
+    (dest / "faults.json").write_text(json.dumps(ledger, indent=1) + "\n", encoding="utf-8")
     # The faulted copy is still the same synthetic population: keep the note saying what made it.
     if (feed / "source.json").is_file():
         shutil.copyfile(feed / "source.json", dest / "source.json")

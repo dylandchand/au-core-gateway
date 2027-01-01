@@ -34,7 +34,7 @@ def run(tmp_path_factory):
     out = tmp_path_factory.mktemp("scale")
     report = pipeline.run([DATA / "adt", DATA / "oru"], "demo-lab", out)
     pipeline.print_summary(report, max_failures=10)
-    truth = json.loads((DATA / "truth.json").read_text())
+    truth = json.loads((DATA / "truth.json").read_text(encoding="utf-8"))
     return report, truth, out
 
 
@@ -87,7 +87,7 @@ def test_round_trip_matches_synthea_source(run):
     for r in report["records"]:
         if r["kind"] != "patient":
             continue
-        patient = json.loads((out / "resources" / r["resource"]).read_text())
+        patient = json.loads((out / "resources" / r["resource"]).read_text(encoding="utf-8"))
         ihi = ihi_of(patient)
         record_to_ihi[r["record_id"]] = ihi
         expected = truth[ihi]

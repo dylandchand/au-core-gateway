@@ -17,14 +17,12 @@ error already fails the report, and a resource built from a broken value would o
 from __future__ import annotations
 
 import html
-import re
 
-from gateway.mapping.fhir_json import fhir_decimal
+from gateway.mapping.fhir_json import fhir_decimal, resource_id
 from gateway.model.canonical import IngestIssue, LabReport, LabResult, SourceRef
 
 AU_CORE_PATH_RESULT = "http://hl7.org.au/fhir/core/StructureDefinition/au-core-diagnosticresult-path"
 OBS_CATEGORY = "http://terminology.hl7.org/CodeSystem/observation-category"
-FHIR_ID = re.compile(r"[^A-Za-z0-9\-.]")
 
 Trace = dict[str, SourceRef]
 
@@ -33,7 +31,7 @@ def observation_id(report: LabReport, result: LabResult) -> str:
     # The OBX occurrence (OBX(3) -> 3), unique in the message. OBX-1 set ids can repeat:
     # real feeds restart them under each OBR.
     occurrence = result.segment.locator.split("(", 1)[1].rstrip(")")
-    return FHIR_ID.sub("-", f"{report.record_id}-{occurrence}")[:64]
+    return resource_id(f"{report.record_id}-{occurrence}")
 
 
 def build_observation(report: LabReport, result: LabResult, patient_id: str,

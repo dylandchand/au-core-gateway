@@ -48,7 +48,11 @@ examples in `.../package/example/`. Do not answer from memory.
 - `gateway/validate/` runs the official validator and categorises issues by message id.
 - `gateway/pipeline.py` routes messages by type and links each lab report to a registered patient
   (IHI, then MRN, then Medicare). No match is an error (`link.orphan-result`); a match with a
-  different name or birth date is a warning (`link.demographic-mismatch`), never an error.
+  different name, birth date or sex is a warning (`link.demographic-mismatch`), never an error.
+  Identifiers that name two people (another registered patient's, or a valid IHI that is not the
+  matched patient's) are an error and filed under nobody (`link.conflicting-identifiers`). A Medicare
+  number matches only with its IRN (11 digits). The latest registration read stands for the patient,
+  but one with an error never replaces one without.
   Every result becomes an Observation; results with an ingest error are not converted. Small runs
   validate every Observation; large runs validate every result shape plus a deterministic sample
   (`ObservationSelection`), and the report says which.
@@ -62,9 +66,13 @@ examples in `.../package/example/`. Do not answer from memory.
 - An MRN is unique only within its issuer: identifiers carry their matched rule's system, and
   linking matches an MRN on number and system, never number alone. IHI and Medicare are national.
 - Record ids are file stem + MSH-10 and unique in a run (a missing or repeated control id is
-  flagged and the line number decides). Observation ids use the OBX occurrence, never OBX-1.
+  flagged and the line number decides; same-named files in different folders get a number). Observation ids use the OBX occurrence, never OBX-1.
 - A value the gateway cannot represent faithfully (e.g. a multi-part OBX-5) is an ingest error,
-  never truncated.
+  never truncated. A message naming several patients is an error and nothing in it is converted
+  (`ingest.several-patients`). Lab content with no place in the record (NTE, OBX-4/7/8/9/17, the
+  unit of a text result) is a warning (`ingest.not-carried`), never dropped in silence.
+- Resource ids come from `fhir_json.resource_id`: never cut or clean one by hand, or two records can
+  share an id and overwrite each other. Name `encoding="utf-8"` on every text file read or written.
 - `gateway/identifiers/` holds check-digit algorithms (IHI, Medicare, LOINC Mod 10). Each is tested
   against published examples; never change one without a published source.
 - `scripts/inject_faults.py` breaks a seeded share of a feed and writes a ledger (`faults.json`).

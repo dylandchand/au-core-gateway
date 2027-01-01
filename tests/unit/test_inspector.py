@@ -54,8 +54,8 @@ def _native(tmp_path, files):
 
 @pytest.mark.parametrize("fixture", FIXTURES, ids=lambda p: p.name)
 def test_inspector_equals_the_command_line(tmp_path, fixture):
-    context = [] if fixture == REG else [(REG.name, REG.read_text())]
-    got = bridge.inspect(fixture.read_text(), fixture.name, context, tmp_path / "insp")
+    context = [] if fixture == REG else [(REG.name, REG.read_text(encoding="utf-8"))]
+    got = bridge.inspect(fixture.read_text(encoding="utf-8"), fixture.name, context, tmp_path / "insp")
     report, resources = _native(tmp_path, [fixture] + ([REG] if context else []))
     want = [r for r in report["records"] if r["source_file"] == fixture.name]
     assert [r["record_id"] for r in got["records"]] == [r["record_id"] for r in want]
@@ -65,15 +65,15 @@ def test_inspector_equals_the_command_line(tmp_path, fixture):
         files = [w["resource"]] if w.get("resource") else w.get("resources") or []
         assert [r["file"] for r in g["resources"]] == files
         for r in g["resources"]:   # same JSON, decimals as written
-            assert r["json"] == bridge._load((resources / r["file"]).read_text())
+            assert r["json"] == bridge._load((resources / r["file"]).read_text(encoding="utf-8"))
 
 
 def test_lab_example_is_filed_against_the_registrations(tmp_path):
     lab = Path("fixtures/golden/lab-results.hl7")
-    got = bridge.inspect(lab.read_text(), lab.name, [(REG.name, REG.read_text())], tmp_path)
+    got = bridge.inspect(lab.read_text(encoding="utf-8"), lab.name, [(REG.name, REG.read_text(encoding="utf-8"))], tmp_path)
     assert got["registrations_on_file"] and all(r["kind"] == "lab-report" for r in got["records"])
     assert all(r["linked_patient"] for r in got["records"])
-    alone = bridge.inspect(lab.read_text(), lab.name, [], tmp_path)
+    alone = bridge.inspect(lab.read_text(encoding="utf-8"), lab.name, [], tmp_path)
     assert all(i["message_id"] == "link.orphan-result" for r in alone["records"] for i in r["issues"])
 
 
@@ -96,7 +96,7 @@ def test_build_writes_page_and_a_reproducible_bundle(tmp_path):
     build.build(tmp_path / "b")
     a, b = (tmp_path / "a" / "gateway.zip").read_bytes(), (tmp_path / "b" / "gateway.zip").read_bytes()
     assert a == b
-    html = page.read_text()
+    html = page.read_text(encoding="utf-8")
     assert "__INSPECTOR_DATA__" not in html and "__PYODIDE_VERSION__" not in html
     names = zipfile.ZipFile(tmp_path / "a" / "gateway.zip").namelist()
     assert "gateway/inspector/bridge.py" in names and "versions.toml" in names

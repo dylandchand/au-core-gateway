@@ -26,7 +26,7 @@ UNKNOWN_SENDER = "ingest.unknown-sender"
 
 
 def load_rules(source: str) -> dict:
-    return yaml.safe_load((RULES_DIR / f"{source}.yaml").read_text())
+    return yaml.safe_load((RULES_DIR / f"{source}.yaml").read_text(encoding="utf-8"))
 
 
 def senders() -> dict[tuple[str, str], str]:
@@ -34,7 +34,7 @@ def senders() -> dict[tuple[str, str], str]:
     naming the same sender would make routing ambiguous, so that is refused."""
     out: dict[tuple[str, str], str] = {}
     for path in sorted(RULES_DIR.glob("*.yaml")):
-        sender = (yaml.safe_load(path.read_text()) or {}).get("sender")
+        sender = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("sender")
         if not sender:
             continue
         key = (sender["application"], sender["facility"])

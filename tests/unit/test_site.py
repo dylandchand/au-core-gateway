@@ -58,14 +58,14 @@ def test_dashboard_page_structure():
 
 
 def test_inspector_page_structure(tmp_path):
-    html = insp.build(tmp_path / "site").read_text()
+    html = insp.build(tmp_path / "site").read_text(encoding="utf-8")
     _check_page(html, insp.SECTIONS)
     assert html.index('class="site-head"') < html.index("<main ") < html.index('class="site-foot"')
 
 
 def test_monitor_page_structure(tmp_path):
     from gateway.monitor import build as mon
-    html = mon.build(tmp_path / "site").read_text()
+    html = mon.build(tmp_path / "site").read_text(encoding="utf-8")
     _check_page(html, mon.SECTIONS)
     assert html.index('class="site-head"') < html.index("<main ") < html.index('class="site-foot"')
 

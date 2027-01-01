@@ -85,3 +85,85 @@ def test_record_ids_stay_unique_without_or_with_repeated_control_ids():
     assert len({rid for rid, _ in got}) == 4
     assert [code for _, code in got] == ["ingest.missing-control-id", "ingest.missing-control-id",
                                           None, "ingest.duplicate-control-id"]
+
+
+# ---------------------------------------------------------------- never the wrong patient
+
+IHI, CARD, MRN = "8003608333647261^^^AUSHIC^NI", "22968184811^^^AUSHIC^MC", "DL1^^^DEMOLAB^MR"
+OTHER_IHI = "8003608833357361^^^AUSHIC^NI"
+PID_TOM = f"PID|1||{OTHER_IHI}~DL2^^^DEMOLAB^MR||OTHER^TOM^^^^^L||19700101|M"
+
+
+def link_to(pid: str, *registrations: str) -> dict:
+    """Link one report against several registrations (A1, A2, ... in the order read)."""
+    entry, report = lab(pid)
+    patients = []
+    for n, text in enumerate(registrations, 1):
+        reg, patient = registered(text)
+        patients.append((reg | {"record_id": f"adt-A{n}", "issues": []}, patient))
+    _link(patients, [(entry, report)])
+    return entry
+
+
+def test_identifiers_of_two_registered_patients_are_refused():
+    entry = link_to(PID_JANE.replace(MRN, "DL2^^^DEMOLAB^MR"), PID_JANE, PID_TOM)
+    assert entry["linked_patient"] is None
+    assert codes(entry) == [("error", "link.conflicting-identifiers", "PID-3[3]")]
+
+
+def test_an_ihi_that_is_not_the_matched_patients_is_refused():
+    entry = link_to(PID_JANE.replace(IHI, OTHER_IHI), PID_JANE)
+    assert entry["linked_patient"] is None
+    assert codes(entry) == [("error", "link.conflicting-identifiers", "PID-3[1]")]
+
+
+def test_a_mistyped_registered_ihi_is_not_evidence_of_another_person():
+    # The registration's IHI fails its check digit, which the validator reports there.
+    entry = link_to(PID_JANE, PID_JANE.replace("8003608333647261", "8003608333647262"))
+    assert (entry["linked_patient"], entry["linked_by"], codes(entry)) == ("adt-A1", "mrn", [])
+
+
+def test_a_record_number_registered_to_two_people_does_not_move_a_report():
+    # Tom was registered later with Jane's number by mistake; Jane's own report agrees with Jane.
+    entry = link_to(PID_JANE, PID_JANE, PID_TOM.replace("DL2", "DL1"))
+    assert (entry["linked_patient"], codes(entry)) == ("adt-A1", [])
+
+
+def test_a_medicare_card_number_alone_does_not_say_who():
+    # Parent and child share the card; only the 11th digit (IRN) tells them apart.
+    card = "2296818481^^^AUSHIC^MC"
+    entry = link_to(f"PID|1||{card}||CITIZEN^MIA^^^^^L|||F", PID_JANE.replace(CARD, card))
+    assert entry["linked_patient"] is None
+    assert codes(entry) == [("error", "link.orphan-result", "PID-3")]
+    assert "individual reference number" in entry["issues"][0]["message"]
+
+
+def test_a_medicare_number_with_its_person_digit_links():
+    entry = link_to(f"PID|1||{CARD}||CITIZEN^JANE^^^^^L||19800215|F", PID_JANE)
+    assert (entry["linked_patient"], entry["linked_by"]) == ("adt-A1", "medicare")
+
+
+def test_a_later_registration_replaces_an_earlier_one():
+    married = PID_JANE.replace("CITIZEN^JANE", "SMITH^JANE")
+    entry = link_to(married, PID_JANE, married)
+    assert (entry["linked_patient"], codes(entry)) == ("adt-A2", [])
+    # also when the update quotes only one of the patient's identifiers
+    entry = link_to(married, PID_JANE, married.replace(f"{IHI}~{CARD}~", ""))
+    assert (entry["linked_patient"], entry["linked_by"], codes(entry)) == ("adt-A2", "ihi", [])
+
+
+def test_a_registration_with_an_error_does_not_replace_a_sound_one():
+    good, bad = registered(), registered()
+    bad = (bad[0] | {"record_id": "adt-A2", "issues": [{"category": "error"}]}, bad[1])
+    for order in ([good, bad], [bad, good]):
+        entry, report = lab(PID_JANE)
+        _link(order, [(entry, report)])
+        assert entry["linked_patient"] == "adt-A1"
+
+
+def test_a_different_given_name_or_sex_is_flagged():
+    from gateway.pipeline import _index, _link_one
+    entry, report = lab(PID_JANE.replace("CITIZEN^JANE", "CITIZEN^TOM").replace("|F", "|M"))
+    _link_one(entry, report, _index([registered()]), RULES["patient"]["sex"]["map"])
+    assert codes(entry) == [("warning", "link.demographic-mismatch", "PID-5[1].2"),
+                            ("warning", "link.demographic-mismatch", "PID-8")]

@@ -20,7 +20,7 @@ def session(tmp_path):
 
 
 def first(path, n=0):
-    return mllp.split_messages(path.read_text())[n]
+    return mllp.split_messages(path.read_text(encoding="utf-8"))[n]
 
 
 def test_ack_echoes_the_original_and_swaps_the_parties(tmp_path):

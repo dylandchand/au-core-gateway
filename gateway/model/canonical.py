@@ -98,7 +98,9 @@ class LabReport:
     patient_identifiers: list[Identifier] = field(default_factory=list)
     identifiers_source: SourceRef | None = None
     patient_family: Traced | None = None
+    patient_given: Traced | None = None
     patient_birth_date: Traced | None = None
+    patient_sex: Traced | None = None      # as received (HL7 table 0001)
     report_id: Traced | None = None        # filler order number (OBR-3)
     ordered_test: Traced | None = None     # OBR-4, sender's code for what was ordered
     results: list[LabResult] = field(default_factory=list)

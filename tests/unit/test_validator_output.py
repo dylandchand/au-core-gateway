@@ -6,7 +6,7 @@ from pathlib import Path
 
 from gateway.validate.validator import categorise, parse_output
 
-SAMPLE = json.loads((Path(__file__).parent / "data" / "validator-output-sample.json").read_text())
+SAMPLE = json.loads((Path(__file__).parent / "data" / "validator-output-sample.json").read_text(encoding="utf-8"))
 
 
 def test_bundle_is_split_per_file():

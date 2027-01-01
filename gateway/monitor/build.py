@@ -34,15 +34,15 @@ OWN_CHECKS = ("ingest.", "mapping.", "link.")    # issue ids the gateway raises 
 UNSUPPORTED_AT = 0.5                              # where in the feed the unsupported message arrives
 
 
-def _pid3(text: str) -> str | None:
-    """The IHI in PID-3 (the repeat whose identifier type, component 5, is NI), read as plain
+def _pid3(text: str, kind: str = "NI") -> str | None:
+    """The IHI in PID-3 (the repeat whose identifier type, component 5, is NI; MR: the lab's own number), read as plain
     text so thousands of messages can be scanned quickly. Feeds here use the default |^~ separators."""
     for line in text.split("\r"):
         if line.startswith("PID|"):
             fields = line.split("|")
             for rep in (fields[3] if len(fields) > 3 else "").split("~"):
                 comps = rep.split("^")
-                if len(comps) > 4 and comps[4] == "NI":
+                if len(comps) > 4 and comps[4] == kind:
                     return comps[0]
     return None
 
@@ -56,7 +56,7 @@ def _messages(feed_dir: Path, kind: str) -> list[dict]:
     out = []
     for f in sorted((feed_dir / kind).glob("*.hl7")):
         for t in split_messages(f.read_text(encoding="utf-8")):
-            out.append({"text": t, "record_id": f"{f.stem}-{_control_id(t)}", "ihi": _pid3(t)})
+            out.append({"text": t, "record_id": f"{f.stem}-{_control_id(t)}", "ihi": _pid3(t), "mrn": _pid3(t, "MR")})
     return out
 
 
@@ -68,7 +68,7 @@ def _planted(feed_dir: Path) -> tuple[dict[str, dict], set[str]]:
     ledger_file = feed_dir / "faults.json"
     if not ledger_file.is_file():
         return {}, set()
-    ledger = json.loads(ledger_file.read_text())
+    ledger = json.loads(ledger_file.read_text(encoding="utf-8"))
     own = {t["name"]: t["what"] for t in ledger["types"]
            if any(e["id"].startswith(OWN_CHECKS) for e in t["expect"])}
     picked: dict[str, dict] = {}
@@ -84,17 +84,18 @@ def feed(feed_dir: Path | None) -> list[dict]:
     LABS_PER_PATIENT of their lab reports). Among them, always, one planted message for each
     fault type the gateway catches itself (from the fault ledger), spread through the feed, and
     one unsupported message type half-way. Planted messages carry 'planted': what was changed."""
-    examples = split_messages((FIXTURES / "golden" / "clean-patients.hl7").read_text())
+    examples = split_messages((FIXTURES / "golden" / "clean-patients.hl7").read_text(encoding="utf-8"))
     out = [{"text": t, "source": "example"} for t in examples]
     if not feed_dir or not (Path(feed_dir) / "adt").is_dir():
         return out + [{"text": t, "source": "example"}
-                      for t in split_messages((FIXTURES / "golden" / "lab-results.hl7").read_text())]
+                      for t in split_messages((FIXTURES / "golden" / "lab-results.hl7").read_text(encoding="utf-8"))]
     feed_dir = Path(feed_dir)
     adts, orus = _messages(feed_dir, "adt"), _messages(feed_dir, "oru")
     planted, faulted = _planted(feed_dir)
-    adt_by_ihi = {}
+    adt_by_ihi, adt_by_mrn = {}, {}
     for m in adts:
         adt_by_ihi.setdefault(m["ihi"], m)
+        adt_by_mrn.setdefault(m["mrn"], m)
     labs_by_ihi: dict[str | None, list[dict]] = {}
     for m in orus:
         labs_by_ihi.setdefault(m["ihi"], []).append(m)
@@ -118,7 +119,7 @@ def feed(feed_dir: Path | None) -> list[dict]:
         if m in adts:
             adt = m
         else:   # a lab report: with its patient's registration, unless the fault is that there is none
-            adt = adt_by_ihi.get(m["ihi"])
+            adt = adt_by_ihi.get(m["ihi"]) or adt_by_mrn.get(m["mrn"])     # the fault may be the IHI itself
             if adt and adt["record_id"] in faulted:
                 adt = None
         planted_blocks.append(block(adt, m))
@@ -153,12 +154,12 @@ def feed(feed_dir: Path | None) -> list[dict]:
 def _unsupported(control_id: str = "DEMO-A03") -> str:
     """A clean example registration with its message type changed to a discharge (ADT^A03). The
     feed's copy and the staged one carry different control IDs: they are separate messages."""
-    clean = split_messages((FIXTURES / "golden" / "clean-patients.hl7").read_text())[0]
+    clean = split_messages((FIXTURES / "golden" / "clean-patients.hl7").read_text(encoding="utf-8"))[0]
     return clean.replace("|ADT^A04^ADT_A01|", "|ADT^A03^ADT_A03|", 1).replace("|GOLD0001|", f"|{control_id}|", 1)
 
 
 def _fixture(name: str) -> str:
-    return split_messages((FIXTURES / "faults" / name).read_text())[0]
+    return split_messages((FIXTURES / "faults" / name).read_text(encoding="utf-8"))[0]
 
 
 def _early_pair(feed_dir: Path | None, messages: list[dict]) -> tuple[str, str] | None:
@@ -186,7 +187,7 @@ def scenarios(feed_dir: Path | None = None, messages: list[dict] | None = None,
     simulated in the page. 'chip' labels it in the bar above the feed, 'short' is the guide's one-line
     summary and 'action' its button's label; steps are what a support person would check, in order."""
     unsupported = _unsupported("DEMO-A03-STAGED")
-    resent = split_messages((FIXTURES / "golden" / "lab-results.hl7").read_text())[1]
+    resent = split_messages((FIXTURES / "golden" / "lab-results.hl7").read_text(encoding="utf-8"))[1]
     early = _early_pair(feed_dir, messages or []) or ((None, None) if describe_only else None)
     return [
         {"id": "orphan", "chip": "Unknown patient",
@@ -300,15 +301,15 @@ def scenarios(feed_dir: Path | None = None, messages: list[dict] | None = None,
 
 
 def build(out_dir: Path, feed_dir: Path | None = None) -> Path:
-    cfg = tomllib.loads((ROOT / "versions.toml").read_text())
+    cfg = tomllib.loads((ROOT / "versions.toml").read_text(encoding="utf-8"))
     out_dir.mkdir(parents=True, exist_ok=True)
     inspector.bundle(out_dir / "gateway.zip")
     messages = feed(feed_dir)
     data = {"pyodide": cfg["inspector"]["pyodide"], "feed": messages, "scenarios": scenarios(feed_dir, messages),
-            "hl7": json.loads((ROOT / "gateway" / "hl7_names.json").read_text()),
+            "hl7": json.loads((ROOT / "gateway" / "hl7_names.json").read_text(encoding="utf-8")),
             "synthea": any(m["source"] == "synthea" for m in messages)}
     payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/").replace("<!--", "<\\!--")
-    page = site.fill(PAGE.read_text(), "monitor", SECTIONS, "",
+    page = site.fill(PAGE.read_text(encoding="utf-8"), "monitor", SECTIONS, "",
                      "This page replays a synthetic lab feed through the gateway's own code, in your browser.")
     page = page.replace("__PYODIDE_VERSION__", cfg["inspector"]["pyodide"]).replace("__MONITOR_DATA__", payload)
     # Its feed (a Synthea slice, when given) and the examples it starts with and stages.
@@ -319,5 +320,5 @@ def build(out_dir: Path, feed_dir: Path | None = None) -> Path:
             s["slice"] = {"messages": sum(1 for m in messages if m["source"] == "synthea"),
                           "planted": sum(1 for m in messages if m["source"] == "synthea" and m.get("planted"))}
     page = page.replace("__PROVENANCE__", provenance.html(sources))
-    (out_dir / "index.html").write_text(page)
+    (out_dir / "index.html").write_text(page, encoding="utf-8")
     return out_dir / "index.html"

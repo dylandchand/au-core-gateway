@@ -146,10 +146,10 @@ def main() -> int:
     ap.add_argument("--patients-per-file", type=int, default=100)
     args = ap.parse_args()
 
-    patients = sorted(csv.DictReader((args.csv / "patients.csv").open(newline="")),
+    patients = sorted(csv.DictReader((args.csv / "patients.csv").open(newline="", encoding="utf-8")),
                       key=lambda r: r["Id"])
     labs: dict[str, dict[str, list[dict]]] = defaultdict(lambda: defaultdict(list))
-    for r in csv.DictReader((args.csv / "observations.csv").open(newline="")):
+    for r in csv.DictReader((args.csv / "observations.csv").open(newline="", encoding="utf-8")):
         if r["CATEGORY"] == "laboratory":
             labs[r["PATIENT"]][r["ENCOUNTER"]].append(r)
 
@@ -180,11 +180,11 @@ def main() -> int:
                 "lab_reports": len(encounters),
                 "lab_results": sum(len(rows) for rows in encounters),
             }
-        (args.out / "adt" / f"adt-{file_no:03d}.hl7").write_text("\n".join(adt_msgs), newline="")
+        (args.out / "adt" / f"adt-{file_no:03d}.hl7").write_text("\n".join(adt_msgs), encoding="utf-8", newline="")
         if oru_msgs:
-            (args.out / "oru" / f"oru-{file_no:03d}.hl7").write_text("\n".join(oru_msgs), newline="")
+            (args.out / "oru" / f"oru-{file_no:03d}.hl7").write_text("\n".join(oru_msgs), encoding="utf-8", newline="")
 
-    (args.out / "truth.json").write_text(json.dumps(truth, indent=1, sort_keys=True))
+    (args.out / "truth.json").write_text(json.dumps(truth, indent=1, sort_keys=True), encoding="utf-8")
     print(f"{len(patients)} patients -> {adt_seq} ADT^A04, {oru_seq} ORU^R01 "
           f"({sum(t['lab_results'] for t in truth.values())} results) in {args.out}")
     print(f"Feed fingerprint: {fingerprint(args.out)}")
