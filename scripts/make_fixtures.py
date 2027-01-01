@@ -128,14 +128,14 @@ def main() -> int:
     # Golden: five clean patients in one file (several messages per file, as feeds arrive).
     people = [person(rng) for _ in range(5)]
     (golden / "clean-patients.hl7").write_text(
-        "\n".join(adt_a04(p, f"GOLD{n:04d}") for n, p in enumerate(people, start=1)), newline="")
+        "\n".join(adt_a04(p, f"GOLD{n:04d}") for n, p in enumerate(people, start=1)), encoding="utf-8", newline="")
 
     # Faults: one file per fault, one message each, everything else clean.
     counter = iter(range(1, 100))
 
     def fault(name: str, p: dict, identifiers: str | None = None) -> None:
         # MSH-10 (message control id) is limited to 20 characters in HL7 v2.4.
-        (faults / f"{name}.hl7").write_text(adt_a04(p, f"FAULT{next(counter):04d}", identifiers), newline="")
+        (faults / f"{name}.hl7").write_text(adt_a04(p, f"FAULT{next(counter):04d}", identifiers), encoding="utf-8", newline="")
 
     p = person(rng); p["ihi"] = ihi_bad_luhn(p["ihi"]);           fault("ihi-bad-check-digit", p)
     p = person(rng); p["ihi"] = ihi_wrong_prefix(rng);            fault("ihi-wrong-prefix", p)
@@ -151,14 +151,14 @@ def main() -> int:
     (golden / "lab-results.hl7").write_text("\n".join([
         oru_r01(gold1, "GOLDLAB0001", "LR90000001", [HBA1C, GLUCOSE]),
         oru_r01(gold2, "GOLDLAB0002", "LR90000002", [URINE]),
-    ]), newline="")
+    ]), encoding="utf-8", newline="")
 
     def lab_fault(name: str, p: dict, results: list[tuple], replace: tuple[str, str] | None = None, **kw) -> None:
         text = oru_r01(p, f"FAULT{next(counter):04d}", f"LR9{next(counter):07d}", results, **kw)
         if replace:
             assert text.count(replace[0]) == 1, replace
             text = text.replace(*replace)
-        (faults / f"{name}.hl7").write_text(text, newline="")
+        (faults / f"{name}.hl7").write_text(text, encoding="utf-8", newline="")
 
     stranger = person(rng)   # registered nowhere
     lab_fault("lab-orphan-result", stranger, [HBA1C])
@@ -195,11 +195,11 @@ def main() -> int:
         oru_r01_lab_b(gold3, "GOLDLAB0001", "QB80000001", [B_GLUCOSE, B_HBA1C]),
         oru_r01_lab_b(gold4, "GOLDLAB0002", "QB80000002", [B_URINE],
                       identifiers=f"{gold4['mrn']}^^^DEMOLAB^MR"),
-    ]), newline="")
+    ]), encoding="utf-8", newline="")
 
     def lab_b_fault(name: str, p: dict, results: list[tuple], **kw) -> None:
         text = oru_r01_lab_b(p, f"FAULT{next(counter):04d}", f"QB8{next(counter):07d}", results, **kw)
-        (faults / f"{name}.hl7").write_text(text, newline="")
+        (faults / f"{name}.hl7").write_text(text, encoding="utf-8", newline="")
 
     lab_b_fault("lab-b-unmapped-local-code", gold3, [("NM", "CRP", "C-reactive protein", "3.2", "mg/L",
                                                        B_GLUCOSE[5])])
@@ -209,6 +209,25 @@ def main() -> int:
                 identifiers=f"{gold1['mrn']}^^^DEMOLAB2^MR")
     lab_b_fault("lab-b-time-no-timezone", gold3, [B_GLUCOSE[:5] + ("202610141015",)])
     lab_b_fault("unknown-sender", gold3, [B_GLUCOSE], sender="OTHERLAB|QLDOTHER")
+
+    # Results that could reach the wrong person, or arrive without what the lab said about them.
+    # Added last so every fixture above is unchanged.
+    first = oru_r01(gold1, f"FAULT{next(counter):04d}", f"LR9{next(counter):07d}", [HBA1C])
+    second = oru_r01(gold2, "-", f"LR9{next(counter):07d}", [URINE]).split("\r", 1)[1]     # without its MSH
+    (faults / "lab-several-patients.hl7").write_text(first + second, encoding="utf-8", newline="")
+    ids = f"{gold1['ihi']}^^^AUSHIC^NI~{gold1['medicare']}^^^AUSHIC^MC~{gold2['mrn']}^^^DEMOLAB^MR"
+    lab_fault("lab-mrn-of-another-patient", gold1, [HBA1C], identifiers=ids)
+    ids = f"{make_ihi(rng)}^^^AUSHIC^NI~{gold1['medicare']}^^^AUSHIC^MC~{gold1['mrn']}^^^DEMOLAB^MR"
+    lab_fault("lab-ihi-of-another-person", gold1, [HBA1C], identifiers=ids)
+    text = oru_r01(gold1, f"FAULT{next(counter):04d}", f"LR9{next(counter):07d}", [GLUCOSE])
+    (faults / "lab-comment-not-carried.hl7").write_text(
+        text + "NTE|1|L|Specimen haemolysed; interpret with care\r", encoding="utf-8", newline="")
+
+    # Golden: a text result with a unit ("<20" mg/dL: too low to measure). Valid and common, so it
+    # must convert cleanly with the unit kept.
+    low = ("ST", *GLUCOSE[1:3], "<20", *GLUCOSE[4:])
+    (golden / "lab-text-result-with-unit.hl7").write_text(
+        oru_r01(gold2, "GOLDLAB0003", "LR90000003", [low]), encoding="utf-8", newline="")
 
     print(f"Wrote {len(list(golden.glob('*.hl7')))} golden and {len(list(faults.glob('*.hl7')))} fault fixtures")
     return 0

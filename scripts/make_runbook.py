@@ -42,12 +42,12 @@ def _reply(r: dict) -> str:
 
 def _answers(sc: dict, work: Path) -> list[str]:
     """What the gateway answers when the fault happens, from its own code."""
-    regs = split_messages((GOLDEN / "clean-patients.hl7").read_text())
+    regs = split_messages((GOLDEN / "clean-patients.hl7").read_text(encoding="utf-8"))
     s = Session(work, clock=lambda: CLOCK)
     if sc["kind"] == "network":
         return ["Nothing: no complete message reaches the gateway, so no acknowledgement is sent."]
     if sc["id"] == "early":           # a report for the first example patient, before her registration
-        lab = split_messages((GOLDEN / "lab-results.hl7").read_text())[0]
+        lab = split_messages((GOLDEN / "lab-results.hl7").read_text(encoding="utf-8"))[0]
         first, reg = s.receive(lab), s.receive(regs[0])
         [filed] = reg["released"]
         return [f"The report: {_reply(first)}", f"Its registration: {_reply(reg)}",
@@ -114,8 +114,9 @@ python -m gateway listen --state out/interface-state.json   # waits on 127.0.0.1
 python -m gateway send fixtures/golden                      # sends files, prints each MSA line
 ```
 
-The state file is JSON: `registered` (accepted registrations), `held` (lab reports waiting for their
-patient, with `held_since`) and `seen` (the messages already answered, for spotting resends).
+The state file is JSON: `registered` (the registrations read), `held` (lab reports waiting for their
+patient, with `held_since`), `refused` (held reports that then fitted two patients, kept in case a
+corrected registration settles it) and `seen` (the messages already answered, for spotting resends).
 
 ## Recording an incident
 

@@ -6,6 +6,10 @@ an impossible date), and passes everything else through as received.
 
 Locators for repeated segments use 1-based occurrence numbers: OBX(3)-5 is field 5 of the
 third OBX in the message.
+
+Content the gateway has nowhere to put (a comment, a reference range, an abnormal flag) is
+reported as ingest.not-carried, never dropped in silence: a reader of the converted result must
+be able to know that the lab said more.
 """
 
 from __future__ import annotations
@@ -16,10 +20,12 @@ from pathlib import Path
 from gateway.ingest.dates import hl7_date_to_iso, hl7_ts_to_iso
 from gateway.ingest.hl7v2 import Message, Segment
 from gateway.identifiers.loinc import loinc_problem
-from gateway.ingest.patient_adapter import extract_identifiers
+from gateway.ingest.patient_adapter import extract_identifiers, other_patients
 from gateway.model.canonical import IngestIssue, LabReport, LabResult, SourceRef, Traced
 
-NUMBER = re.compile(r"^[+-]?(\d+(\.\d*)?|\.\d+)$")
+NUMBER = re.compile(r"^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)$")      # ASCII digits: others are not valid JSON numbers
+# OBX fields that change how a result is read, and that the gateway does not carry (HL7 v2.4, 7.4.2).
+NOT_CARRIED = {4: "sub-ID", 7: "reference range", 8: "abnormal flag", 9: "probability", 17: "observation method"}
 
 
 def _seg_ref(seg: Segment, occurrence: int, file: str, field: int | None = None,
@@ -32,6 +38,21 @@ def _seg_ref(seg: Segment, occurrence: int, file: str, field: int | None = None,
     return SourceRef(file, seg.line, loc)
 
 
+def _not_carried(what: str, raw: str, source: SourceRef) -> IngestIssue:
+    shown = raw if len(raw) <= 80 else raw[:77] + "..."
+    return IngestIssue("warning", "ingest.not-carried", f"{what} {shown!r} is not carried into the converted record", source)
+
+
+def _comments(msg: Message, file: str) -> list[IngestIssue]:
+    return [_not_carried("the lab's comment", nte.field(3), _seg_ref(nte, n, file, 3))
+            for n, nte in enumerate(msg.all("NTE"), start=1) if nte.field(3)]
+
+
+def _unread_fields(obx: Segment, n: int, file: str) -> list[IngestIssue]:
+    return [_not_carried(f"the {name}", obx.field(f), _seg_ref(obx, n, file, f))
+            for f, name in NOT_CARRIED.items() if obx.field(f)]
+
+
 def extract_lab_report(msg: Message, rules: dict) -> tuple[LabReport | None, list[IngestIssue]]:
     file = msg.file
     issues: list[IngestIssue] = []
@@ -40,6 +61,15 @@ def extract_lab_report(msg: Message, rules: dict) -> tuple[LabReport | None, lis
     if pid is None:
         issues.append(IngestIssue("error", "ingest.no-pid", "lab report has no PID segment",
                                   SourceRef(file, msg.msh.line, "PID")))
+        return None, issues
+    # HL7 lets one ORU^R01 report on several patients. The gateway reads one patient per message:
+    # taking the first PID would file everyone's results under that person, so none is converted.
+    others = other_patients(msg)
+    if others:
+        issues.append(IngestIssue("error", "ingest.several-patients",
+                                  f"the message has {len(others) + 1} different patient (PID) segments; no result is "
+                                  "converted rather than filing them all under the first",
+                                  _seg_ref(others[0][1], others[0][0], file, 3)))
         return None, issues
 
     control_id = msg.control_id or f"line{msg.msh.line}"
@@ -50,7 +80,15 @@ def extract_lab_report(msg: Message, rules: dict) -> tuple[LabReport | None, lis
     # Kept to cross-check against the registered patient (catches results filed to the
     # wrong person when an identifier is shared or mistyped).
     report.patient_family = Traced(pid.value(5, 1, 1), SourceRef(file, pid.line, "PID-5[1].1"))
-    report.patient_birth_date = Traced(hl7_date_to_iso(pid.value(7)) or "", SourceRef(file, pid.line, "PID-7"))
+    report.patient_given = Traced(pid.value(5, 1, 2), SourceRef(file, pid.line, "PID-5[1].2"))
+    report.patient_sex = Traced(pid.value(8), SourceRef(file, pid.line, "PID-8"))
+    raw_birth = pid.value(7)
+    birth = hl7_date_to_iso(raw_birth) if raw_birth else ""
+    report.patient_birth_date = Traced(birth or "", SourceRef(file, pid.line, "PID-7"))
+    if birth is None:       # a warning: no result depends on it, but a wrong patient could go unnoticed
+        issues.append(IngestIssue("warning", "ingest.bad-date",
+                                  f"birth date {raw_birth!r} is not a valid HL7 date (YYYY[MM[DD]]), so it cannot be "
+                                  "compared with the registration", report.patient_birth_date.source))
 
     obr = msg.first("OBR")
     if obr is not None:
@@ -58,11 +96,17 @@ def extract_lab_report(msg: Message, rules: dict) -> tuple[LabReport | None, lis
         report.ordered_test = Traced(obr.value(r["ordered_test"]),
                                      _seg_ref(obr, 1, file, r["ordered_test"]))
 
+    issues += _comments(msg, file)
     obx_fields = r["obx"]
     for n, obx in enumerate(msg.all("OBX"), start=1):
         def traced(key: str, component: int = 1) -> Traced:
             f = obx_fields[key]
             return Traced(obx.value(f, 1, component), _seg_ref(obx, n, file, f, component if component > 1 else None))
+
+        # A unit sent only as a name (OBX-6.2) is not read as the unit code, and a number without
+        # its unit must not pass unremarked.
+        if not traced("units", 1).value and traced("units", 2).value:
+            issues.append(_not_carried("the unit", traced("units", 2).value, traced("units", 2).source))
 
         value_type = traced("value_type")
         value = traced("value")
@@ -73,6 +117,7 @@ def extract_lab_report(msg: Message, rules: dict) -> tuple[LabReport | None, lis
             issues.append(IngestIssue("error", "ingest.unsupported-value",
                                       f"result value {obx.field(obx_fields['value'])!r} has several parts; "
                                       "it is not converted rather than cut short", value.source))
+        issues += _unread_fields(obx, n, file)
         effective_raw = traced("effective")
         effective, tz_missing = hl7_ts_to_iso(effective_raw.value) if effective_raw.value else ("", False)
 

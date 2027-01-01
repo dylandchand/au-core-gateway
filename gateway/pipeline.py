@@ -3,8 +3,8 @@
 Two passes over the input, because an Observation must reference its patient:
 
   Pass 1  registrations (ADT)  -> PatientRecord -> AU Core Patient + trace
-  Pass 2  lab results (ORU^R01) -> LabReport, linked to a registered patient (IHI, then MRN,
-          then Medicare); each result that passed ingest checks -> AU Core pathology
+  Pass 2  lab results (ORU^R01) -> LabReport, linked to a registered patient or refused
+          (gateway/linking.py); each result that passed ingest checks -> AU Core pathology
           Observation + trace. Results stream through, so memory stays flat at any volume.
   Then    one validator run over every Patient and the selected Observations
   Report  every issue joined back to its HL7 source field through the trace
@@ -22,8 +22,8 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from gateway import examples, faults, provenance
-from gateway.ingest.hl7v2 import HL7EncodingError, HL7ParseError, parse_file
+from gateway import examples, faults, linking, provenance
+from gateway.ingest.hl7v2 import HL7EncodingError, split_file
 from gateway.ingest.lab_adapter import extract_lab_report
 from gateway.ingest.patient_adapter import extract_patient
 from gateway.ingest.routing import Router
@@ -36,7 +36,6 @@ from gateway.validate import validator
 
 PATIENT_EVENTS = {"ADT^A01", "ADT^A04", "ADT^A08", "ADT^A28", "ADT^A31"}
 LAB_EVENTS = {"ORU^R01"}
-LINK_ORDER = ("ihi", "mrn", "medicare")      # most to least trustworthy
 CATEGORIES = ("error", "could-not-check", "warning", "info")
 VALIDATE_ALL_UP_TO = 2000                    # lab reports; larger runs validate a selection
 NOT_VALIDATED = "not run"
@@ -59,21 +58,44 @@ def _new_entry(kind: str, record_id: str, file: str, control_id: str,
             "message_control_id": control_id, "resource": None, "issues": []}
 
 
-def _record_id(path: Path, msg, seen: set[str]) -> tuple[str, IngestIssue | None]:
+def _record_id(path: Path, msg, seen: set) -> tuple[str, IngestIssue | None]:
     """file stem + MSH-10, unique in the run. A missing or repeated control id is flagged
     and the record is told apart by its line number instead."""
     issue = None
     rid = f"{path.stem}-{msg.control_id or f'line{msg.msh.line}'}"
+    here = (str(path), msg.control_id)
     if not msg.control_id:
         issue = IngestIssue("warning", "ingest.missing-control-id", "message has no control id (MSH-10)",
                             SourceRef(path.name, msg.msh.line, "MSH-10"))
-    elif rid in seen:
+    elif here in seen:
         issue = IngestIssue("warning", "ingest.duplicate-control-id",
                             f"control id {msg.control_id!r} is used by an earlier message in this file",
                             SourceRef(path.name, msg.msh.line, "MSH-10"))
+    if msg.control_id and rid in seen:       # also when a file of the same name is in another folder
         rid = f"{rid}-line{msg.msh.line}"
-    seen.add(rid)
-    return rid, issue
+    seen.add(here)
+    return _unique(rid, seen), issue
+
+
+def _unique(rid: str, seen: set) -> str:
+    """rid, or rid with the first free number after it: a record never takes another's id."""
+    out, n = rid, 2
+    while out in seen:
+        out, n = f"{rid}-{n}", n + 1
+    seen.add(out)
+    return out
+
+
+def _file_name(resource: dict, names: set[str]) -> str:
+    """The file a resource is written to: its id, unless another file has that name. Ids are unique
+    per type, so a Patient and an Observation may share one; and some disks (Windows, macOS) hold
+    "abc.json" and "ABC.json" as one file. Either would overwrite the first record."""
+    name, n = f"{resource['id']}.json", 2
+    if name.casefold() in names:
+        name = f"{resource['resourceType']}-{name}"
+    while name.casefold() in names:
+        name, n = f"{resource['resourceType']}-{resource['id']}-{n}.json", n + 1
+    return name
 
 
 def _display_path(path: Path) -> str:
@@ -101,8 +123,8 @@ def source_locations(inputs: list[Path]) -> dict[str, Path]:
 class ObservationSelection:
     """Decides which built Observations go to the validator.
 
-    Conformance depends on a result's shape: which test, value type, unit, status, and how
-    precise its time is (AU Core requires a time to at least the day, au-core-obs-02). Two
+    Conformance depends on a result's shape: which test, value type, unit, status, whether it
+    has a note, and how precise its time is (AU Core requires a time to at least the day, au-core-obs-02). Two
     final mg/dL glucose results timed to the second differ only in their numbers, which the
     profile does not constrain. So large runs validate the first result of every shape, plus a
     share chosen by a hash of the Observation id (the same results every run, on every machine).
@@ -125,7 +147,7 @@ class ObservationSelection:
         precision = {0: "none", 4: "year", 7: "month", 10: "day"}.get(len(when), "time")
         shape = (tuple((c.get("system"), c.get("code")) for c in obs["code"].get("coding", [])),
                  "Quantity" if q else "string" if "valueString" in obs else "none",
-                 q.get("system"), q.get("code"), obs.get("status"), precision)
+                 q.get("system"), q.get("code"), obs.get("status"), precision, "note" in obs)
         self.built += 1
         self.shapes.add(shape)
         if self.validate_all or always or shape not in self.shapes_validated:
@@ -145,89 +167,29 @@ class ObservationSelection:
                         f"every shape + {self.per_thousand}/1000 sample"}
 
 
-def _key(kind: str, value: str, namespace: str) -> tuple[str, ...]:
-    """How an identifier is looked up. IHI and Medicare numbers are national: the number alone
-    says who. An MRN is unique only within the organisation that issued it, so it is looked up
-    with its issuer's system: MRN 104522 at one lab and MRN 104522 at another are different
-    people, and matching on the number alone would file one person's results under another."""
-    return (kind, namespace, value) if kind == "mrn" else (kind, value)
-
-
-def _index(patients: list[tuple[dict, dict]]) -> dict[tuple[str, ...], dict]:
-    index: dict[tuple[str, ...], dict] = {}
-    for entry, patient in patients:
-        for ident in patient.get("identifier", []):
-            kind = {"NI": "ihi", "MR": "mrn", "MC": "medicare"}.get(ident["type"]["coding"][0]["code"])
-            if kind and ident.get("value"):
-                index.setdefault(_key(kind, ident["value"], ident.get("system", "")),
-                                 {"entry": entry, "patient": patient})
-    return index
-
-
-def _link_one(entry: dict, report: LabReport, index: dict) -> dict | None:
-    """Attach one lab report to a registered patient, or flag it. Returns the Patient."""
-    by_kind: dict[str, list] = {}
-    for i in report.patient_identifiers:
-        if i.value.value:
-            by_kind.setdefault(i.kind, []).append(i)
-    match, used = None, None
-    for kind in LINK_ORDER:
-        for ident in by_kind.get(kind, []):      # a report may quote MRNs from several issuers
-            key = _key(kind, ident.value.value, ident.namespace)
-            if key in index:
-                match, used = index[key], ident
-                break
-        if match:
-            break
-    if match is None:
-        entry["linked_patient"] = None
-        entry["issues"].append(_issue_dict(IngestIssue(
-            "error", "link.orphan-result",
-            "no registered patient matches this report's identifiers "
-            f"({', '.join(sorted(by_kind)) or 'none'})",
-            report.identifiers_source or SourceRef(report.source_file, 0, "PID-3")), "link"))
-        return None
-    patient = match["patient"]
-    entry["linked_patient"] = match["entry"]["record_id"]
-    entry["linked_by"] = used.kind
-    registered_family = (patient.get("name") or [{}])[0].get("family", "")
-    # Compare only what both sides recorded: a value missing from the registration is already
-    # reported on the Patient, and is not a mismatch.
-    if report.patient_family and report.patient_family.value and registered_family \
-            and report.patient_family.value.casefold() != registered_family.casefold():
-        entry["issues"].append(_issue_dict(IngestIssue(
-            "warning", "link.demographic-mismatch",
-            f"family name {report.patient_family.value!r} differs from registered "
-            f"{registered_family!r} for the same {used.kind.upper()}",
-            report.patient_family.source), "link"))
-    if report.patient_birth_date and report.patient_birth_date.value and patient.get("birthDate") \
-            and report.patient_birth_date.value != patient["birthDate"]:
-        entry["issues"].append(_issue_dict(IngestIssue(
-            "warning", "link.demographic-mismatch",
-            f"birth date {report.patient_birth_date.value} differs from registered "
-            f"{patient.get('birthDate')} for the same {used.kind.upper()}",
-            report.patient_birth_date.source), "link"))
-    return patient
-
-
 def _link(patients: list[tuple[dict, dict]], labs: list[tuple[dict, LabReport]]) -> None:
     """Link a batch of lab reports (kept for callers and tests that link without building)."""
-    index = _index(patients)
+    people = linking.index(patients)
     for entry, report in labs:
-        _link_one(entry, report, index)
+        linking.link(entry, report, people)
 
 
-def _messages(path: Path, entries: list[dict]):
-    """Parsed messages of one file; an unreadable file becomes one failed record."""
+def _messages(path: Path, entries: list[dict], seen: set) -> list:
+    """The readable messages of one file. Each message that cannot be read becomes a failed
+    record of its own, and the rest carry on; a file that is not UTF-8 is not read at all."""
     try:
-        return parse_file(path)
-    except HL7ParseError as exc:
-        entry = _new_entry("unparseable", path.stem, path.name, "", path)
+        messages, errors = split_file(path)
+    except HL7EncodingError as exc:
+        messages, errors = [], [exc]
+    alone = not messages and len(errors) == 1
+    for exc in errors:
+        rid = _unique(path.stem if alone else f"{path.stem}-line{exc.line}", seen)
+        entry = _new_entry("unparseable", rid, path.name, "", path)
         code = "ingest.bad-encoding" if isinstance(exc, HL7EncodingError) else "ingest.parse-error"
         entry["issues"].append(_issue_dict(IngestIssue(
             "error", code, str(exc), SourceRef(path.name, exc.line, "")), "ingest"))
         entries.append(entry)
-        return None
+    return messages
 
 
 def run(inputs: list[Path], source: str, out_dir: Path, validate_all_observations: bool | None = None,
@@ -254,19 +216,17 @@ def run(inputs: list[Path], source: str, out_dir: Path, validate_all_observation
     entries: list[dict] = []
     traces: dict[str, dict[str, SourceRef]] = {}
     owner: dict[str, dict] = {}                  # resource file -> report entry it belongs to
+    names: set[str] = set()                      # those files' names, whatever their case
     patients: list[tuple[dict, dict]] = []
     lab_files: list[Path] = []
     lab_count = 0
-    seen_ids: set[str] = set()
+    seen_ids: set = set()                        # record ids, and (file, control id) pairs
     fixtures = Path(example_expectations).parent if example_expectations is not None else None
     example_files = {f for f in files if fixtures and examples.group_of(f, fixtures)}
 
     # Pass 1: registrations.
     for path in files:
-        messages = _messages(path, entries)
-        if messages is None:
-            continue
-        for msg in messages:
+        for msg in _messages(path, entries, seen_ids):
             span = (msg.segments[0].line, msg.segments[-1].line)
             if msg.message_type in LAB_EVENTS:
                 lab_count += 1
@@ -296,21 +256,22 @@ def run(inputs: list[Path], source: str, out_dir: Path, validate_all_observation
                 rec.record_id = record_id
                 patient, trace, map_issues = build_patient(rec, rules)
                 entry["issues"] += [_issue_dict(i, "mapping") for i in map_issues]
-                resource_file = f"{patient['id']}.json"
-                (resources_dir / resource_file).write_text(dumps(patient))
+                resource_file = _file_name(patient, names)
+                (resources_dir / resource_file).write_text(dumps(patient), encoding="utf-8")
                 entry["resource"] = resource_file
                 traces[resource_file] = trace
                 owner[resource_file] = entry
+                names.add(resource_file.casefold())
                 patients.append((entry, patient))
             entries.append(entry)
 
     # Pass 2: lab results, linked and converted as they stream past.
-    index = _index(patients)
+    people = linking.index(patients)
     if validate_all_observations is None:
         validate_all_observations = lab_count <= VALIDATE_ALL_UP_TO
     selection = ObservationSelection(validate_all_observations, sample_per_thousand)
     for path in lab_files:
-        for msg in parse_file(path):
+        for msg in split_file(path)[0]:          # unreadable messages were reported in pass 1
             if msg.message_type not in LAB_EVENTS:
                 continue
             span = (msg.segments[0].line, msg.segments[-1].line)
@@ -325,13 +286,14 @@ def run(inputs: list[Path], source: str, out_dir: Path, validate_all_observation
                 continue
             report, issues = extract_lab_report(msg, rules)
             entry["issues"] += [_issue_dict(i, "ingest") for i in issues]
-            if report is None:
+            if report is None:                   # no patient, or several: nothing can be filed
+                entry["result_count"], entry["observations"] = len(msg.all("OBX")), 0
                 continue
             report.record_id = record_id
             entry["result_count"] = len(report.results)
             entry["observations"] = 0
             entry["resources"] = []
-            patient = _link_one(entry, report, index)
+            patient = linking.link(entry, report, people, rules["patient"]["sex"]["map"])
             if patient is None:
                 continue
             # Results with an ingest error are not converted: the error already fails the
@@ -342,12 +304,13 @@ def run(inputs: list[Path], source: str, out_dir: Path, validate_all_observation
                     continue
                 obs, trace, map_issues = build_observation(report, result, patient["id"], rules)
                 entry["observations"] += 1
-                resource_file = f"{obs['id']}.json"
+                resource_file = _file_name(obs, names)
                 entry["issues"] += [_issue_dict(i, "mapping", resource_file) for i in map_issues]
                 if selection.choose(obs, always=path in example_files):
-                    (resources_dir / resource_file).write_text(dumps(obs))
+                    (resources_dir / resource_file).write_text(dumps(obs), encoding="utf-8")
                     traces[resource_file] = trace
                     owner[resource_file] = entry
+                    names.add(resource_file.casefold())
                     entry["resources"].append(resource_file)
 
     # One validator run over every Patient and the selected Observations.
@@ -382,8 +345,12 @@ def run(inputs: list[Path], source: str, out_dir: Path, validate_all_observation
         scored = examples.score(report["records"], examples.load(example_expectations), paths)
         if scored:
             report["examples"] = scored
-    (out_dir / "report.json").write_text(dumps(report, indent=1))
+    (out_dir / "report.json").write_text(dumps(report, indent=1), encoding="utf-8")
     return report
+
+
+def _has(entry: dict, *message_ids: str) -> bool:
+    return any(i["message_id"] in message_ids for i in entry["issues"])
 
 
 def _report(entries, files, source, out_dir, selection, started, validated_at, finished,
@@ -415,7 +382,8 @@ def _report(entries, files, source, out_dir, selection, started, validated_at, f
                          "passed": sum(e["status"] == "pass" for e in kind("patient"))},
             "lab_reports": {"total": len(labs),
                             "linked": sum(bool(e.get("linked_patient")) for e in labs),
-                            "orphans": sum(e.get("linked_patient") is None and "result_count" in e for e in labs),
+                            "orphans": sum(_has(e, "link.orphan-result") for e in labs),
+                            "refused": sum(_has(e, *linking.REFUSED) for e in labs),
                             "results": sum(e.get("result_count", 0) for e in labs),
                             "passed": sum(e["status"] == "pass" for e in labs)},
             "observations": obs,
@@ -431,7 +399,8 @@ def print_summary(report: dict, max_failures: int = 25) -> None:
     print(f"\nFiles: {s['files']}   records: {s['records']}   passed: {s['passed']}   failed: {s['failed']}")
     print(f"Patients:     {p['passed']}/{p['total']} conform to AU Core")
     print(f"Lab reports:  {lab['linked']}/{lab['total']} linked to a registered patient "
-          f"({lab['results']} results, {lab['orphans']} orphan{'' if lab['orphans'] == 1 else 's'})")
+          f"({lab['results']} results, {lab['orphans']} orphan{'' if lab['orphans'] == 1 else 's'}"
+          + (f", {lab['refused']} refused" if lab["refused"] else "") + ")")
     print(f"Observations: {obs['built']} built, {obs['validated']} validated "
           f"({obs['shapes_validated']}/{obs['shapes']} result shapes; {obs['mode']}), "
           f"{obs['failed_validation']} failed, {obs['not_converted']} results not converted")
@@ -478,6 +447,8 @@ def print_fault_summary(f: dict) -> None:
           f"{c['false_alarms']} false alarms on {c['total']} untouched records")
     print(f"Collateral:   {f['collateral_findings']} findings at fields the injector did not change")
     print(f"Pass rate:    {c['passed']}/{c['total']} untouched records, {ft['passed']}/{ft['total']} faulted records")
+    for line in f.get("false_alarm_details", []):
+        print(f"  false alarm {line}")
     for t in f["types"]:
         caught = "+".join(st for st in f["stages"] if t["caught_by"][st]) or "nothing"
         confirmed = "+".join(st for st in f["stages"] if t["confirmed_by"][st])

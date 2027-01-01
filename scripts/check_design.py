@@ -48,7 +48,7 @@ def deliberate(f: dict, page: str = "") -> str | None:
 
 
 def main(pages: list[str]) -> int:
-    version = tomllib.loads((ROOT / "versions.toml").read_text())["design_check"]["impeccable"]
+    version = tomllib.loads((ROOT / "versions.toml").read_text(encoding="utf-8"))["design_check"]["impeccable"]
     gha = os.environ.get("GITHUB_ACTIONS") == "true"
     open_count = 0
     for page in pages:

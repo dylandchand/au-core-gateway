@@ -31,7 +31,7 @@ def main() -> int:
     ap.add_argument("--out", type=Path, default=None)
     args = ap.parse_args()
 
-    cfg = tomllib.loads((ROOT / "versions.toml").read_text())["synthea"]
+    cfg = tomllib.loads((ROOT / "versions.toml").read_text(encoding="utf-8"))["synthea"]
     out = args.out or ROOT / "data" / f"synthea-{args.patients}"
     work = out / "synthea-run"
     if work.exists():
@@ -68,9 +68,9 @@ def main() -> int:
                            "--csv", str(csv_dir), "--out", str(out), "--seed", seed]).returncode
     if code == 0:
         # Say what made this feed, so every page built from it can tell its readers.
-        patients = len(json.loads((out / "truth.json").read_text()))
+        patients = len(json.loads((out / "truth.json").read_text(encoding="utf-8")))
         manifest = provenance.feed_manifest(cfg["release"], cfg["seed"], cfg["state"], patients)
-        (out / provenance.MANIFEST).write_text(json.dumps(manifest, indent=1) + "\n")
+        (out / provenance.MANIFEST).write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
     return code
 
 

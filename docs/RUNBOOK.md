@@ -77,7 +77,7 @@ A lab report arrives first and its patient's registration a few seconds later, a
 **Checks, in order:**
 
 1. The report gets AE (no registered patient) and is held, not thrown away.
-2. When the registration is accepted, the gateway retries the held report and files it.
+2. When the registration arrives, the gateway retries the held report and files it.
 3. Check the filed report: it is checked again on filing, so any other problem in it still shows.
 4. If reports are often held, ask why registrations arrive late: the two systems may send on different schedules.
 
@@ -224,8 +224,9 @@ python -m gateway listen --state out/interface-state.json   # waits on 127.0.0.1
 python -m gateway send fixtures/golden                      # sends files, prints each MSA line
 ```
 
-The state file is JSON: `registered` (accepted registrations), `held` (lab reports waiting for their
-patient, with `held_since`) and `seen` (the messages already answered, for spotting resends).
+The state file is JSON: `registered` (the registrations read), `held` (lab reports waiting for their
+patient, with `held_since`), `refused` (held reports that then fitted two patients, kept in case a
+corrected registration settles it) and `seen` (the messages already answered, for spotting resends).
 
 ## Recording an incident
 

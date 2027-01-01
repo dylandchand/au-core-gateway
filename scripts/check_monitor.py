@@ -28,8 +28,8 @@ CLOCK = datetime(2026, 10, 19, 9, 0, tzinfo=timezone(timedelta(hours=10)))
 
 
 def main(pyodide_dir: str, feed_dir: str | None = None) -> int:
-    pinned = tomllib.loads((ROOT / "versions.toml").read_text())["inspector"]["pyodide"]
-    found = json.loads((Path(pyodide_dir) / "package.json").read_text())["version"]
+    pinned = tomllib.loads((ROOT / "versions.toml").read_text(encoding="utf-8"))["inspector"]["pyodide"]
+    found = json.loads((Path(pyodide_dir) / "package.json").read_text(encoding="utf-8"))["version"]
     if found != pinned:
         print(f"pyodide {found} found, {pinned} pinned in versions.toml")
         return 1
@@ -37,7 +37,7 @@ def main(pyodide_dir: str, feed_dir: str | None = None) -> int:
         site = Path(tmp) / "monitor"
         build.build(site, Path(feed_dir) if feed_dir else None)
         run = subprocess.run(["node", str(ROOT / "scripts" / "monitor_pyodide.mjs"), pyodide_dir, str(site)],
-                             capture_output=True, text=True, check=True)
+                             capture_output=True, text=True, encoding="utf-8", check=True)
         browser = json.loads(run.stdout)
         feed = build.feed(Path(feed_dir) if feed_dir else None)
         staged = [s for s in build.scenarios(Path(feed_dir) if feed_dir else None, feed) if s["kind"] == "send"]

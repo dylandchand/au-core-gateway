@@ -10,7 +10,7 @@ SCRIPTS = Path("scripts")
 
 
 def _constant(script: str, name: str):
-    tree = ast.parse((SCRIPTS / script).read_text())
+    tree = ast.parse((SCRIPTS / script).read_text(encoding="utf-8"))
     for node in tree.body:
         if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == name for t in node.targets):
             return ast.literal_eval(node.value)
@@ -23,8 +23,8 @@ def test_the_table_matches_the_generators():
     assert provenance.QLD_SUBURBS_FEED == len(_constant("synthea_to_hl7.py", "QLD_SUBURBS"))
     # The lab and hospital the table calls placeholders are the ones the generators write.
     for script in ("make_fixtures.py", "synthea_to_hl7.py"):
-        assert "DEMOLAB|QLDDEMO" in (SCRIPTS / script).read_text()
-    assert "DEMOLAB2|QLDDEMO2" in (SCRIPTS / "make_fixtures.py").read_text()   # the second lab
+        assert "DEMOLAB|QLDDEMO" in (SCRIPTS / script).read_text(encoding="utf-8")
+    assert "DEMOLAB2|QLDDEMO2" in (SCRIPTS / "make_fixtures.py").read_text(encoding="utf-8")   # the second lab
 
 
 def test_examples_are_described_from_the_fixtures_themselves():
@@ -61,3 +61,9 @@ def test_rows_fit_the_data_present_and_the_page_escapes_its_text():
     assert "Mistakes" not in details and "Names" in details
     assert all(real in (provenance.INVENTED, provenance.PLACE, provenance.NUMBER) for _, _, real in provenance.rows(ex))
     assert "<script" not in provenance.html([{"kind": "unknown", "path": "<script>", "files": 1}])
+
+
+def test_an_input_outside_the_project_shows_only_its_name(tmp_path):
+    (tmp_path / "feed").mkdir()
+    [entry] = provenance.describe([tmp_path / "feed"])
+    assert entry["path"] == "feed"

@@ -19,6 +19,7 @@ import json
 from pathlib import Path
 
 from gateway import provenance, site
+from gateway.linking import REFUSED
 
 TEMPLATE = Path(__file__).resolve().parent / "template.html"
 HL7_NAMES = Path(__file__).resolve().parents[1] / "hl7_names.json"   # shared with the inspector
@@ -51,6 +52,10 @@ EXAMPLE_NAMES: dict[str, str] = {
     "unmapped-sex-code.hl7": "Sex written with an unknown code",
     "lab-orphan-result.hl7": "Lab report for someone never registered",
     "lab-name-mismatch.hl7": "Family name differs from the registration",
+    "lab-several-patients.hl7": "Two patients in one lab message",
+    "lab-mrn-of-another-patient.hl7": "IHI and record number belong to different patients",
+    "lab-ihi-of-another-person.hl7": "IHI is not the registered patient's",
+    "lab-comment-not-carried.hl7": "Result with a comment from the lab",
     "lab-non-numeric-value.hl7": "Result written with a decimal comma",
     "lab-multipart-value.hl7": "Two values in one result",
     "lab-impossible-datetime.hl7": "Result time in month 13",
@@ -58,6 +63,7 @@ EXAMPLE_NAMES: dict[str, str] = {
     "obs-unmapped-status.hl7": "Result status code nobody knows",
     "obs-unknown-coding-system.hl7": "Test coded in an unknown system",
     "lab-b-results.hl7": "Clean lab reports from a second lab",
+    "lab-text-result-with-unit.hl7": "Clean text result with a unit",
     "unknown-sender.hl7": "Message from a sender with no rules",
     "lab-b-mrn-other-issuer.hl7": "Same MRN, issued by a different lab",
     "lab-b-unmapped-local-code.hl7": "Lab's own test code with no translation",
@@ -114,7 +120,14 @@ LABELS: dict[str, tuple[str, str]] = {
     "ingest.missing-code": ("Result has no test code", "OBX-3 is empty, so nobody can tell which test this is."),
     "ingest.no-results": ("Lab report has no results", "The message has no OBX segments."),
     "ingest.no-pid": ("Message names no patient", "The message has no PID segment."),
-    "ingest.parse-error": ("File could not be read as HL7 v2", "The file is not well-formed HL7 v2."),
+    "ingest.several-patients": ("Message names several patients",
+                                "The gateway reads one patient per message. Filing every result under the first would put "
+                                "other people's results in that record, so nothing in the message was converted."),
+    "ingest.not-carried": ("Lab content not carried over",
+                           "The lab sent something the converted record has no place for, such as a comment, a reference "
+                           "range or an abnormal flag. The result was converted without it, so read the lab's message too."),
+    "ingest.parse-error": ("Not readable as HL7 v2", "This message is not well-formed HL7 v2, so none of it was used. "
+                           "Other messages in the same file were still read."),
     "ingest.bad-encoding": ("File is not UTF-8 text", "The file uses a different text encoding, so it was not read rather than guessing which characters were meant."),
     "ingest.unmapped-identifier": ("Identifier type with no rule",
                                    "The sender's rules file does not say how to map this identifier type, so it was skipped."),
@@ -125,9 +138,13 @@ LABELS: dict[str, tuple[str, str]] = {
     "mapping.unmapped-code": ("Code with no mapping",
                               "The sender used a code the rules file does not translate. The gateway refuses to guess."),
     "link.orphan-result": ("Results for an unregistered patient",
-                           "No registered patient has any of this report's identifiers, so the results cannot be filed."),
-    "link.demographic-mismatch": ("Name or birth date differs",
-                                  "The identifier matches a registered patient but the details differ. A person should check it is the right patient."),
+                           "Nothing in this report says for certain which registered patient it belongs to, so the results cannot be filed."),
+    "link.conflicting-identifiers": ("Identifiers name different patients",
+                                     "This report's identifiers fit more than one patient, or one of them is not the matched "
+                                     "patient's. Any of them could be the mistake, so the results were not filed under anyone."),
+    "link.demographic-mismatch": ("Patient details differ",
+                                  "The strongest identifier matches a registered patient, but the name, birth date, sex or another identifier "
+                                  "differs from the registration. A person should check it is the right patient."),
 }
 
 
@@ -150,7 +167,7 @@ def _source_lines(path: Path, cache: dict[Path, list[str]]) -> list[str]:
 def load_resource(path: Path):
     """A resource file for embedding. Decimals become {"$decimal": "2.80"}: a browser's JSON
     parser would turn 2.80 into 2.8, and the page must show the digits as written."""
-    return json.loads(path.read_text(), parse_float=lambda text: {"$decimal": text})
+    return json.loads(path.read_text(encoding="utf-8"), parse_float=lambda text: {"$decimal": text})
 
 
 def select_detail(records: list[dict], always: set[str] = frozenset()) -> set[str]:
@@ -168,9 +185,19 @@ def select_detail(records: list[dict], always: set[str] = frozenset()) -> set[st
     return chosen
 
 
+def _not_filed(record: dict) -> int:
+    """Why a record links to no patient: -1 not a lab report, -2 nobody matches, -3 it names more
+    than one person, -4 it was not read that far."""
+    if record["kind"] != "lab-report":
+        return -1
+    if any(i["message_id"] in REFUSED for i in record["issues"]):
+        return -3
+    return -2 if "linked_patient" in record else -4       # matching was tried, or never reached
+
+
 def hl7_names() -> dict:
     """Plain names for HL7 segments, fields and components (gateway/hl7_names.json)."""
-    return {k: v for k, v in json.loads(HL7_NAMES.read_text()).items() if not k.startswith("_")}
+    return {k: v for k, v in json.loads(HL7_NAMES.read_text(encoding="utf-8")).items() if not k.startswith("_")}
 
 
 def build_data(report: dict, root: Path, resources: Path,
@@ -205,7 +232,7 @@ def build_data(report: dict, root: Path, resources: Path,
             r["record_id"], KIND_CODES.get(r["kind"], "U"), 1 if r["status"] == "pass" else 0,
             c["error"], c["could-not-check"], c["warning"], c["info"],
             file_index[r["source_path"]],
-            index.get(linked, -1) if linked else (-2 if r["kind"] == "lab-report" else -1),
+            index.get(linked, -1) if linked else _not_filed(r),
             r.get("result_count", 0),
             sorted({issue_index[i["message_id"]] for i in r["issues"]}),
             r.get("observations", 0), len(r.get("resources", [])),
@@ -330,7 +357,7 @@ def render(data: dict, fragment: bool = False) -> str:
     FHIR narrative) can close the script element early."""
     payload = json.dumps(data, separators=(",", ":"), ensure_ascii=False)
     payload = payload.replace("</", "<\\/").replace("<!--", "<\\!--")
-    page = site.fill(TEMPLATE.read_text(), "results", SECTIONS, site.TECH_SWITCH,
+    page = site.fill(TEMPLATE.read_text(encoding="utf-8"), "results", SECTIONS, site.TECH_SWITCH,
                      "This page reports one run: what was checked, what failed and where.")
     page = page.replace("__GATEWAY_DATA__", payload).replace("__PROVENANCE__", provenance.html(data.get("data_sources", [])))
     if fragment:
@@ -343,7 +370,7 @@ def render(data: dict, fragment: bool = False) -> str:
 
 def build(report_path: Path, html_path: Path, fragment: bool = False,
           sources: dict[str, Path] | None = None) -> dict:
-    report = json.loads(report_path.read_text())
+    report = json.loads(report_path.read_text(encoding="utf-8"))
     data = build_data(report, Path.cwd(), report_path.parent / "resources", sources)
     html_path.parent.mkdir(parents=True, exist_ok=True)
     html_path.write_text(render(data, fragment), encoding="utf-8")

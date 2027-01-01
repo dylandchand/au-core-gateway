@@ -10,7 +10,7 @@ from gateway.ingest.hl7v2 import parse_file
 from tests.fault_feed import ROOT, load_script, small_feed
 
 inject = load_script("inject_faults")
-EXPECT = yaml.safe_load((ROOT / "fixtures" / "expectations.yaml").read_text())["faults"]
+EXPECT = yaml.safe_load((ROOT / "fixtures" / "expectations.yaml").read_text(encoding="utf-8"))["faults"]
 
 # Each scale fault type and the hand-written fixture that proves the same detection.
 FIXTURE_FOR = {
@@ -24,6 +24,9 @@ FIXTURE_FOR = {
     "impossible-result-time": "lab-impossible-datetime.hl7",
     "unmapped-status": "obs-unmapped-status.hl7",
     "name-mismatch": "lab-name-mismatch.hl7",
+    "second-patient": "lab-several-patients.hl7",
+    "ihi-of-another-person": "lab-ihi-of-another-person.hl7",
+    "comment-added": "lab-comment-not-carried.hl7",
 }
 
 
@@ -68,6 +71,8 @@ CHANGED_AT = {
     "orphan-result": ("PID", 3, None, None), "bad-loinc-check-digit": ("OBX", 3, 1, 1),
     "non-numeric-value": ("OBX", 5, None, None), "impossible-result-time": ("OBX", 14, None, None),
     "unmapped-status": ("OBX", 11, None, None), "name-mismatch": ("PID", 5, 1, 1),
+    "second-patient": ("PID", 3, None, None), "ihi-of-another-person": ("PID", 3, 1, 1),
+    "comment-added": ("NTE", 3, None, None),
 }
 
 
@@ -133,6 +138,7 @@ def test_false_alarms_count_errors_and_gateway_warnings_on_untouched_records_onl
     c = s["clean_records"]
     assert (c["total"], c["false_alarms"]) == (2, 1)        # r3 is a background note; "other" is outside the feed
     assert c["false_alarm_examples"] == [{"record_id": "r4", "issues": ["link.demographic-mismatch"]}]
+    assert s["false_alarm_details"] == ["r4 PID-7 link.demographic-mismatch: "]
 
 
 def test_other_inputs_in_the_run_are_counted_but_never_scored():

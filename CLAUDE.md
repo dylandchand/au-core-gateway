@@ -46,9 +46,22 @@ examples in `.../package/example/`. Do not answer from memory.
   (`2.80` stays `2.80`): always write resources with its `dumps`, never `json.dumps`.
 - An OBX status or coding system missing from the rules file is `mapping.unmapped-code`, never a guess.
 - `gateway/validate/` runs the official validator and categorises issues by message id.
-- `gateway/pipeline.py` routes messages by type and links each lab report to a registered patient
-  (IHI, then MRN, then Medicare). No match is an error (`link.orphan-result`); a match with a
-  different name or birth date is a warning (`link.demographic-mismatch`), never an error.
+- `gateway/pipeline.py` routes messages by type; `gateway/linking.py` links each lab report to a
+  registered patient (IHI, then MRN, then Medicare; the best fit wins). No match is an error
+  (`link.orphan-result`); a match with a different name, birth date, sex or same-issuer MRN is a
+  warning (`link.demographic-mismatch`), never an error. Identifiers that name two people (another
+  registered patient's, a valid IHI that is not the matched patient's, or two patients who fit
+  equally well when the report's own details do not settle it, and always two different people
+  registered with the IHI that matched) are an error and filed under nobody (`link.conflicting-identifiers`). Only an IHI or
+  Medicare number that passes its check identifies anyone (Medicare with its IRN, 11 digits), and a
+  Medicare number never overrules the lab's own MRN (newborns share their mother's); alone, it links
+  only when given name and birth date match and nobody else registered fits them, else it is not
+  filed. Registrations are never merged: `_relation` says whether two that share an IHI or MRN are
+  one patient (then the one that agrees best with the report stands, then the latest; one with an
+  error never replaces one without), two people, or unsure: a corrected first name or birth date
+  must not make later reports a tie, so unsure files to the best or latest, with a warning when the
+  report cannot say which. Never move a report on a shared identifier alone: most
+  cases in `tests/unit/test_linking.py` once reached the wrong person.
   Every result becomes an Observation; results with an ingest error are not converted. Small runs
   validate every Observation; large runs validate every result shape plus a deterministic sample
   (`ObservationSelection`), and the report says which.
@@ -62,9 +75,14 @@ examples in `.../package/example/`. Do not answer from memory.
 - An MRN is unique only within its issuer: identifiers carry their matched rule's system, and
   linking matches an MRN on number and system, never number alone. IHI and Medicare are national.
 - Record ids are file stem + MSH-10 and unique in a run (a missing or repeated control id is
-  flagged and the line number decides). Observation ids use the OBX occurrence, never OBX-1.
+  flagged and the line number decides; same-named files in different folders get a number). Observation ids use the OBX occurrence, never OBX-1.
 - A value the gateway cannot represent faithfully (e.g. a multi-part OBX-5) is an ingest error,
-  never truncated.
+  never truncated. A message naming several patients is an error and nothing in it is converted
+  (`ingest.several-patients`). Lab content with no place in the record (NTE, OBX-4/7/8/9/17) is a
+  warning (`ingest.not-carried`), never dropped in silence. A text result's unit is kept in
+  `Observation.note`.
+- Resource ids come from `fhir_json.resource_id`: never cut or clean one by hand, or two records can
+  share an id and overwrite each other. Name `encoding="utf-8"` on every text file read or written.
 - `gateway/identifiers/` holds check-digit algorithms (IHI, Medicare, LOINC Mod 10). Each is tested
   against published examples; never change one without a published source.
 - `scripts/inject_faults.py` breaks a seeded share of a feed and writes a ledger (`faults.json`).
@@ -114,12 +132,14 @@ examples in `.../package/example/`. Do not answer from memory.
   findings are shown only for unchanged built-in examples, from a report with no package
   substitutions. `scripts/check_inspector.py` must show Pyodide output identical to the command line.
 - `gateway/interface/` is the live-interface layer: `session.py` processes one message at a time
-  through the unchanged pipeline (validator off) and remembers accepted registrations so lab
+  through the unchanged pipeline (validator off) and remembers the registrations read so lab
   reports can link, and holds lab reports whose patient is not registered yet (still answered AE,
-  `link.orphan-result`), filing them when a registration sharing an identifier is accepted; a
-  filing is checked afresh and sends no second ACK, and the queue is capped (`MAX_HELD`). A message
+  `link.orphan-result`), filing (or refusing) them when a registration sharing an identifier arrives; a
+  filing is checked afresh and sends no second ACK, and the queue is capped (`MAX_HELD`). A held
+  report that is refused is kept (`refused`) and filed if a corrected registration settles it. A message
   is known by sender (MSH-3, MSH-4) + control ID: the same message again is a duplicate, answered
-  with the original's code and not processed; a different message reusing the ID is processed with
+  with the original's code and not processed (unless nothing of it was kept: the queue was full, or
+  its identifiers conflicted); a different message reusing the ID is processed with
   an `interface.reused-control-id` warning at MSH-10 (`MAX_SEEN` remembered). `ack.py` builds HL7 v2.4 ACKs (MSA-1 from table 0008 only: AA, AE, AR);
   `mllp.py` is a local MLLP listener and sender, bound to 127.0.0.1 by default and only ever for
   synthetic data. An ACK reflects the gateway's own checks, never the official validator.

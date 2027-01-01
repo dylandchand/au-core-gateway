@@ -39,6 +39,14 @@ def test_official_example_medicare_numbers_are_valid(number):
     assert medicare_problems(number) == []
 
 
+def test_digits_that_are_not_0_to_9_are_reported_not_a_crash():
+    # Python calls a superscript a digit; reading it as a number once stopped a whole run.
+    for odd in ("80036\u00b2333364726\u00b9", "\uff18\uff10\uff10\uff13\uff16\uff10833364726\uff11"):
+        assert any("16 digits" in p for p in ihi_problems(odd))
+    for odd in ("2296818481\u00b9", "229\u00b6818481", "\uff12296818481"):
+        assert medicare_problems(odd)
+
+
 def test_medicare_problems():
     assert "check digit" in " ".join(medicare_problems("22968184711"))
     assert "first digit" in " ".join(medicare_problems("12968184811"))

@@ -6,7 +6,7 @@ Dylan Chand · October 2026
 
 AU Core Gateway takes the HL7 v2 messages a pathology lab sends and turns them into Australia's national FHIR standard, AU Core 2.0.0. The official HL7 FHIR validator checks every record. The gateway files each result against the right patient and traces every problem back to the exact field in the lab's original message.
 
-On a reproducible population of 1,156 synthetic Queensland patients, every patient record and all 384,727 test results pass the official validator. Every lab report is linked to the right patient. To prove the checks work, a fault injector plants 250 realistic mistakes. The gateway finds all 250 at the exact field that was changed, with no false alarms on the 16,939 records left untouched.
+On a reproducible population of 1,156 synthetic Queensland patients, every patient record and all 384,727 test results pass the official validator. Every lab report is linked to the right patient. To prove the checks work, a fault injector plants 325 realistic mistakes. The gateway finds all 325 at the exact field that was changed, with no false alarms on the 16,864 records left untouched.
 
 It is released as [v1.1.0](https://github.com/dylandchand/au-core-gateway/releases/latest), with a [live dashboard](https://dylandchand.github.io/au-core-gateway/) written for non-technical readers.
 
@@ -65,7 +65,9 @@ Every rule below exists so that the gateway reports the truth about the data, in
 | Partial dates stay partial; timezones are never guessed | `1980` never becomes `1980-01-01`. Invented precision is invented data. |
 | Clinical content is never altered | No unit conversion, invented reference ranges or abnormal flags. Decimals keep the digits as received: `2.80` stays `2.80`. |
 | Rules translate only what the sender sent | A blank field gets no default country, name type or address type. An unknown status or coding system is flagged as `mapping.unmapped-code`, never guessed. |
-| Linking prefers the strongest identifier | IHI, then the lab's MRN, then Medicare. A report that matches nobody is an error, never attached to a best guess. A match with a different name or birth date is a warning, because the identifier is still the stronger evidence. |
+| Linking prefers the strongest identifier | IHI, then the lab's MRN, then Medicare. A report that matches nobody is an error, never attached to a best guess. A match with a different name, birth date or sex is a warning, because the identifier is still the stronger evidence. |
+| Identifiers that disagree file under nobody | If the IHI is one patient's and the MRN another's, either could be the mistake. The same goes when two patients fit equally well and the report's own name and birth date do not settle it, and always when the two share an IHI, because an IHI belongs to one person. A Medicare number is the weakest evidence: it counts only with its individual reference number, never overrules the lab's own MRN, and on its own needs the same given name and birth date, with nobody else registered who fits them, because newborns are often registered under the mother's number and twins under one name. |
+| What is not carried over is said | A comment, reference range or abnormal flag has no place in the converted result yet, so each one the lab sends is reported. "Specimen haemolysed" must not vanish from a result that looks clean. |
 | An MRN matches only within its issuer | IHI and Medicare numbers are national. An MRN is unique only inside the organisation that issued it, so MRN 104522 at two labs can be two different people. |
 | Each sender's messages are read with that sender's rules | The gateway picks a rules file by the message's sending application and facility (MSH-3, MSH-4), as interface engines do. An unknown sender is reported, never read with another lab's conventions. |
 | Every finding points at an HL7 field | Each value carries the field it came from (`PID-3[1]`, `OBX(2)-5`), so a validator error on `Patient.identifier[0]` becomes "PID-3, first repeat, line 3". |
@@ -79,9 +81,9 @@ Adding a second lab found a third problem, one no validator could catch. Patient
 
 The project is built so that a passing result has to be earned against the real validator, and a broken check cannot hide.
 
-**Fixtures are a contract.** A script generates, from a fixed seed, 2 golden files (5 patients, 2 lab reports) that must pass with zero errors, and 17 fault files that each break exactly one thing. An expectations file records the exact error and HL7 field each one must produce. The integration tests run the real validator, never a mock, and require an exact match: every expected error at its field, and nothing else. Expectations change only when the spec says so, never to make a test pass.
+**Fixtures are a contract.** A script generates, from a fixed seed, 4 golden files (5 patients, 5 lab reports from two labs) that must pass with zero errors, and 25 fault files that each break exactly one thing. An expectations file records the exact error and HL7 field each one must produce. The integration tests run the real validator, never a mock, and require an exact match: every expected error at its field, and nothing else. Expectations change only when the spec says so, never to make a test pass.
 
-**Planted mistakes at scale.** A seeded fault injector breaks 25 messages for each of ten kinds of mistake, one mistake per message, and writes a ledger of every change. A mistake counts as found only when the right issue appears at the field that was changed. Anything else is accounted for: another report of the same field is a confirmation, a finding at any other field is collateral and must be zero, and any finding on an untouched record is a false alarm. Each kind's expected issue must be one its hand-written fixture already proves, and a test enforces that.
+**Planted mistakes at scale.** A seeded fault injector breaks 25 messages for each of thirteen kinds of mistake, one mistake per message, and writes a ledger of every change. A mistake counts as found only when the right issue appears at the field that was changed. Anything else is accounted for: another report of the same field is a confirmation, a finding at any other field is collateral and must be zero, and any finding on an untouched record is a false alarm. Each kind's expected issue must be one its hand-written fixture already proves, and a test enforces that.
 
 | Planted mistake | Caught by |
 | --- | --- |
@@ -95,14 +97,17 @@ The project is built so that a passing result has to be earned against the real 
 | One result time set to month 13 | format checks |
 | One result status `F` changed to `Z` | translation rules, confirmed by the validator |
 | Family name differs from the registration | patient matching |
+| A second patient's result added to the message | format checks |
+| IHI replaced with another person's valid IHI | patient matching |
+| A comment from the lab added under a result | format checks |
 
-The validator catches four of the ten kinds on its own. The other six need the gateway's own checks, which is why they exist.
+The validator catches four of the thirteen kinds on its own. The other nine need the gateway's own checks, which is why they exist.
 
 **Check digits from published sources.** IHI (Luhn), Medicare (weighted mod 10) and LOINC (Mod 10) are each tested against published examples. LOINC is tested against the 14 mismatched codes in the LOINC Users' Guide.
 
-**Continuous integration.** On every push, GitHub Actions runs 180 unit tests, 32 integration tests against the validator, and a clean-clone Docker build that must reproduce the fixture expectations exactly. Every push to main also runs the full synthetic population (1,156 patients) with the fault test, then publishes the dashboard. A weekly workflow validates every one of the 384,727 Observations individually. CI refuses any run that used stand-in packages, so no published number comes from a substituted run.
+**Continuous integration.** On every push, GitHub Actions runs the unit tests, the integration tests against the validator, and a clean-clone Docker build that must reproduce the fixture expectations exactly. Every push to main also runs the full synthetic population (1,156 patients) with the fault test, then publishes the dashboard. A weekly workflow validates every one of the 384,727 Observations individually. CI refuses any run that used stand-in packages, so no published number comes from a substituted run.
 
-**Reproducible to the byte.** Synthea (MITRE's synthetic patient generator) runs with a fixed seed, timezone and end date. CI and a local machine produce the same feed fingerprint (`6726ab5d912f2385`, and `f25ac3c38941e366` for the faulted copy).
+**Reproducible to the byte.** Synthea (MITRE's synthetic patient generator) runs with a fixed seed, timezone and end date. CI and a local machine produce the same feed fingerprint for the population (`6726ab5d912f2385`), and every CI run gives the same one for the faulted copy (`2792e9e9b388600e`).
 
 **Run history.** Every run is stored in SQLite. After a rule changes, `python -m gateway diff` lists the findings that appeared or were resolved, and exits with an error if anything new appeared.
 
@@ -117,8 +122,8 @@ Every record in the clean population conforms to AU Core, and every planted mist
 | Patient registrations that conform to AU Core | 1,156 of 1,156 |
 | Lab reports filed against the right patient | 16,033 of 16,033 |
 | Test results translated into AU Core Observations | 384,727, all passing the official validator |
-| Planted mistakes found at the exact field | 250 of 250 (10 kinds × 25) |
-| False alarms on untouched records | 0 of 16,939 |
+| Planted mistakes found at the exact field | 325 of 325 (13 kinds × 25) |
+| False alarms on untouched records | 0 of 16,864 |
 | Findings outside the changed fields | 0 |
 | Time for the whole population | 25 s to read and translate, 71 s to validate (push-to-main run) |
 | Full validation of every Observation | 1 hour 45 minutes (weekly run) |

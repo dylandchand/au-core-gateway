@@ -74,7 +74,7 @@ def categorise(severity: str, message_id: str) -> str:
 
 
 def config() -> dict:
-    return tomllib.loads((ROOT / "versions.toml").read_text())
+    return tomllib.loads((ROOT / "versions.toml").read_text(encoding="utf-8"))
 
 
 def command(target: Path, output: Path) -> list[str]:
@@ -130,7 +130,7 @@ def _run(target: Path, timeout: int) -> dict[str, list[Issue]]:
         if not output.exists():
             tail = "\n".join((proc.stdout + proc.stderr).splitlines()[-15:])
             raise RuntimeError(f"validator produced no output (exit {proc.returncode}):\n{tail}")
-        return parse_output(json.loads(output.read_text()))
+        return parse_output(json.loads(output.read_text(encoding="utf-8")))
 
 
 def validate_folder(folder: Path, timeout: int = 3600, batch_size: int | None = None) -> dict[str, list[Issue]]:
@@ -162,9 +162,9 @@ def validate_folder(folder: Path, timeout: int = 3600, batch_size: int | None = 
 
 def substitutions() -> list[str]:
     """Package substitutions made by the offline bootstrap. Must be empty for publishable runs."""
-    return SUBSTITUTIONS.read_text().splitlines() if SUBSTITUTIONS.exists() else []
+    return SUBSTITUTIONS.read_text(encoding="utf-8").splitlines() if SUBSTITUTIONS.exists() else []
 
 
 def validator_version() -> str:
     path = ROOT / "tools" / "validator.version"
-    return path.read_text().strip() if path.exists() else "unknown"
+    return path.read_text(encoding="utf-8").strip() if path.exists() else "unknown"

@@ -20,7 +20,7 @@ def session(tmp_path):
 
 
 def first(path, n=0):
-    return mllp.split_messages(path.read_text())[n]
+    return mllp.split_messages(path.read_text(encoding="utf-8"))[n]
 
 
 def test_ack_echoes_the_original_and_swaps_the_parties(tmp_path):
@@ -130,7 +130,7 @@ def test_a_report_before_its_registration_is_held_then_filed(tmp_path):
     reg = s.receive(first(REG))                          # its patient arrives
     assert reg["code"] == acks.ACCEPT and reg["held_count"] == 0
     [filed] = reg["released"]
-    assert filed["n"] == early["n"] and filed["code"] == acks.ACCEPT and filed["linked_patient"]
+    assert filed["n"] == early["n"] and filed["code"] == acks.ACCEPT and filed["linked_patient"] and filed["filed"]
     assert filed["held_since"] and filed["released"] and filed["record_id"] == early["record_id"]
 
 
@@ -139,6 +139,15 @@ def test_a_released_report_is_checked_afresh_and_keeps_its_other_errors(tmp_path
     assert s.receive(first(NUMERIC))["held"]
     [filed] = s.receive(first(REG))["released"]
     assert filed["code"] == acks.ERROR and filed["text"] == "Numeric result is not a number at OBX(2)-5"
+
+
+def test_a_held_report_whose_identifiers_conflict_is_refused_not_called_filed(tmp_path):
+    s = session(tmp_path)
+    lab = Path("fixtures/faults/lab-ihi-of-another-person.hl7")      # GOLD0001's MRN, somebody else's IHI
+    assert s.receive(first(lab))["held"]
+    [out] = s.receive(first(REG))["released"]
+    assert out["code"] == acks.ERROR and out["text"] == "Identifiers name different patients at PID-3[1]"
+    assert out["filed"] is False and out["linked_patient"] is None and out["resources"] == 0 and not s.held
 
 
 def test_only_a_registration_that_shares_an_identifier_releases(tmp_path):
@@ -216,3 +225,86 @@ def test_what_was_seen_is_capped_and_survives_a_restart(tmp_path, monkeypatch):
     again = Session(tmp_path / "w2", clock=lambda: T0, state=state)
     assert again.receive(first(REG, 2))["duplicate_of"] == 3
     assert again.receive(first(REG, 0))["duplicate_of"] is None
+
+
+def test_a_report_refused_for_conflicting_identifiers_is_checked_again_when_resent(tmp_path):
+    lab, reg = first(LAB), first(REG)
+    right = reg.split("PID|1||")[1].split("^")[0]
+    wrong = first(REG, 1).split("PID|1||")[1].split("^")[0]                # somebody else's valid IHI
+    s = session(tmp_path)
+    s.receive(reg.replace(right, wrong))
+    refused = s.receive(lab)
+    assert refused["code"] == acks.ERROR and refused["text"].startswith("Identifiers name different patients")
+    assert s.receive(reg.replace("|GOLD0001|", "|GOLD0001B|"))["code"] == acks.ACCEPT    # corrected
+    again = s.receive(lab)                                                 # the same message, byte for byte
+    assert again["duplicate_of"] is None and again["code"] == acks.ACCEPT and again["linked_patient"]
+    # the same when it was held first and refused on release
+    s = session(tmp_path / "b")
+    assert s.receive(lab)["held"]
+    assert [r["filed"] for r in s.receive(reg.replace(right, wrong))["released"]] == [False]
+    s.receive(reg.replace("|GOLD0001|", "|GOLD0001B|"))
+    assert s.receive(lab)["code"] == acks.ACCEPT
+
+
+def test_a_held_report_refused_by_a_wrong_registration_is_filed_once_it_is_corrected(tmp_path):
+    lab, reg = first(LAB), first(REG)
+    right, wrong = (m.split("PID|1||")[1].split("^")[0] for m in (reg, first(REG, 1)))
+    state = tmp_path / "state.json"
+    s = Session(tmp_path / "w1", clock=lambda: T0, state=state)
+    assert s.receive(lab)["held"]
+    assert [r["filed"] for r in s.receive(reg.replace(right, wrong))["released"]] == [False]
+    s = Session(tmp_path / "w2", clock=lambda: T0, state=state)            # kept over a restart
+    [filed] = s.receive(reg.replace("|GOLD0001|", "|GOLD0001B|"))["released"]
+    assert filed["filed"] and filed["n"] == 1 and filed["code"] == acks.ACCEPT
+    again = s.receive(lab)                                                 # filed once, not twice
+    assert again["duplicate_of"] == 1 and again["code"] == acks.ACCEPT and not s.refused
+
+
+def test_a_refused_report_sent_again_and_filed_is_not_filed_a_second_time(tmp_path):
+    lab, reg = first(LAB), first(REG)
+    right, wrong = (m.split("PID|1||")[1].split("^")[0] for m in (reg, first(REG, 1)))
+    s = session(tmp_path)
+    s.receive(lab)
+    s.receive(reg.replace(right, wrong))
+    assert len(s.refused) == 1 and s.receive(lab)["code"] == acks.ERROR and len(s.refused) == 1
+    s.refused[0]["text"] = lab.strip("\r\n")
+    s.registered.clear()                                                   # the wrong registration is withdrawn
+    assert s.receive(lab)["held"] and not s.refused
+
+
+def test_a_correction_that_repeats_only_one_identifier_still_releases(tmp_path):
+    ihi, *rest = first(REG).split("PID|1||")[1].split("|")[0].split("~")
+    card, mrn = next(i for i in rest if "^MC" in i), next(i for i in rest if "^MR" in i)
+    ids, born = "~".join([ihi, *rest]), first(REG).split("PID|1||")[1].split("|")[4]
+    lab_ids = first(LAB).split("PID|1||")[1].split("|")[0]
+    s = session(tmp_path)
+    s.receive(first(REG).replace(ids, f"{card}~{mrn}").replace(f"|{born}|", "|19010101|"))       # a wrong birth date
+    assert s.receive(first(LAB).replace(lab_ids, card))["held"]
+    [filed] = s.receive(first(REG).replace(ids, mrn).replace("|GOLD0001|", "|GOLD0001B|"))["released"]
+    assert filed["filed"]
+
+
+def test_the_newest_refused_reports_are_kept_when_there_are_too_many(tmp_path, monkeypatch):
+    lab, reg = first(LAB), first(REG)
+    right, wrong = (m.split("PID|1||")[1].split("^")[0] for m in (reg, first(REG, 1)))
+    control = parse_text(lab)[0].control_id
+    monkeypatch.setattr(sessions, "MAX_HELD", 2)
+    s = session(tmp_path)
+    for batch, reg_id in (("A", "|GOLD0001|"), ("B", "|GOLD0001B|")):
+        for n in (1, 2):
+            assert s.receive(lab.replace(f"|{control}|", f"|{batch}{n}|"))["held" if batch == "A" else "code"]
+        s.receive(reg.replace(right, wrong).replace("|GOLD0001|", reg_id))
+    assert len(s.refused) == 2
+    s.refused.append(s.refused[0] | {"text": lab.replace(f"|{control}|", "|B3|").strip("\r\n"), "control_id": "B3"})
+    filed = s.receive(reg.replace("|GOLD0001|", "|GOLD0001C|"))["released"]
+    assert [r["control_id"] for r in filed] == ["A1", "A2", "B3"] and not s.refused
+
+
+def test_a_filed_report_is_a_duplicate_even_if_its_control_id_was_reused(tmp_path):
+    lab, control = first(LAB), parse_text(first(LAB))[0].control_id
+    s = session(tmp_path)
+    assert s.receive(lab)["held"]
+    other = first(LAB, 1)
+    s.receive(other.replace(f"|{parse_text(other)[0].control_id}|", f"|{control}|"))       # a different message, same ID
+    assert [r["filed"] for r in s.receive(first(REG))["released"]] == [True]
+    assert s.receive(lab)["duplicate_of"] == 1

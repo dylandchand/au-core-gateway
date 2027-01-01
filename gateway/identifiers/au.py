@@ -35,18 +35,23 @@ def luhn_check_digit(payload: str) -> str:
     return str((10 - total % 10) % 10)
 
 
+def _digits(value: str) -> bool:
+    """Only 0-9. str.isdigit alone also accepts superscripts and digits of other scripts."""
+    return value.isascii() and value.isdigit()
+
+
 def luhn_valid(number: str) -> bool:
-    return number.isdigit() and len(number) > 1 and luhn_check_digit(number[:-1]) == number[-1]
+    return _digits(number) and len(number) > 1 and luhn_check_digit(number[:-1]) == number[-1]
 
 
 def ihi_problems(value: str) -> list[str]:
     """Which AU Base IHI rules a value breaks (empty list = valid)."""
     problems = []
-    if not (value.isdigit() and len(value) == 16):
+    if not (_digits(value) and len(value) == 16):
         problems.append("inv-ihi-value-0: must be exactly 16 digits")
     if not value.startswith(IHI_PREFIX):
         problems.append("inv-ihi-value-1: must start with 800360")
-    if value.isdigit() and len(value) == 16 and not luhn_valid(value):
+    if _digits(value) and len(value) == 16 and not luhn_valid(value):
         problems.append("inv-ihi-value-2: Luhn check digit fails")
     return problems
 
@@ -69,7 +74,7 @@ def medicare_check_digit(first8: str) -> str:
 def medicare_problems(value: str) -> list[str]:
     """Gateway pre-flight check: 10 digits (card) or 11 digits (card + IRN),
     first digit 2-6, 9th digit is the weighted check digit, IRN 1-9 if present."""
-    if not value.isdigit() or len(value) not in (10, 11):
+    if not _digits(value) or len(value) not in (10, 11):
         return ["medicare: must be 10 digits, or 11 with the individual reference number"]
     problems = []
     if value[0] not in "23456":

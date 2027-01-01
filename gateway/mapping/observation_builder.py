@@ -17,14 +17,15 @@ error already fails the report, and a resource built from a broken value would o
 from __future__ import annotations
 
 import html
-import re
 
-from gateway.mapping.fhir_json import fhir_decimal
+from gateway.mapping.fhir_json import fhir_decimal, resource_id
 from gateway.model.canonical import IngestIssue, LabReport, LabResult, SourceRef
 
 AU_CORE_PATH_RESULT = "http://hl7.org.au/fhir/core/StructureDefinition/au-core-diagnosticresult-path"
 OBS_CATEGORY = "http://terminology.hl7.org/CodeSystem/observation-category"
-FHIR_ID = re.compile(r"[^A-Za-z0-9\-.]")
+
+# A "unit" that says there is none. Other UCUM annotations ({titer}, {index}) say what the value is.
+NO_UNIT = {"{nominal}", "n/a"}
 
 Trace = dict[str, SourceRef]
 
@@ -33,7 +34,7 @@ def observation_id(report: LabReport, result: LabResult) -> str:
     # The OBX occurrence (OBX(3) -> 3), unique in the message. OBX-1 set ids can repeat:
     # real feeds restart them under each OBR.
     occurrence = result.segment.locator.split("(", 1)[1].rstrip(")")
-    return FHIR_ID.sub("-", f"{report.record_id}-{occurrence}")[:64]
+    return resource_id(f"{report.record_id}-{occurrence}")
 
 
 def build_observation(report: LabReport, result: LabResult, patient_id: str,
@@ -123,6 +124,11 @@ def build_observation(report: LabReport, result: LabResult, patient_id: str,
         else:
             obs["valueString"] = result.value.value
             trace["Observation.valueString"] = result.value.source
+            # FHIR gives a text value no place for a unit, but some labs send one ("<20", mg/dL).
+            # It is kept beside the value, in the lab's own words, never joined onto the text.
+            if result.units.value and result.units.value.casefold() not in NO_UNIT:
+                obs["note"] = [{"text": f"Unit sent by the lab: {result.units.value}"}]
+                trace["Observation.note"] = result.units.source
     trace["Observation.value"] = result.value.source
 
     obs["text"] = narrative(obs)
@@ -138,6 +144,8 @@ def narrative(obs: dict) -> dict:
         value = f"{q['value']} {q.get('unit', '')}".strip()
     else:
         value = obs.get("valueString", "no value")
+    for note in obs.get("note", []):
+        value = f"{value} ({note['text']})"
     when = obs.get("effectiveDateTime", "time not recorded")
     status = obs.get("status", "status unknown")
     div = (f'<div xmlns="http://www.w3.org/1999/xhtml"><p><b>{html.escape(what, quote=False)}</b>: '

@@ -97,7 +97,7 @@ def inspect(text: str, name: str = "message.hl7", context: list[tuple[str, str]]
     report = pipeline.run(sorted(in_dir.glob("*")), RULES, out_dir, validate=False, traces_out=traces)
 
     def resource(file: str) -> dict:
-        res = _load((out_dir / "resources" / file).read_text())
+        res = _load((out_dir / "resources" / file).read_text(encoding="utf-8"))
         return {"file": file, "json": res, "sources": sources(res, traces.get(file, {}))}
 
     def issue(i: dict) -> dict:
