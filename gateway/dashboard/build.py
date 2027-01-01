@@ -62,6 +62,7 @@ EXAMPLE_NAMES: dict[str, str] = {
     "obs-unmapped-status.hl7": "Result status code nobody knows",
     "obs-unknown-coding-system.hl7": "Test coded in an unknown system",
     "lab-b-results.hl7": "Clean lab reports from a second lab",
+    "lab-text-result-with-unit.hl7": "Clean text result with a unit",
     "unknown-sender.hl7": "Message from a sender with no rules",
     "lab-b-mrn-other-issuer.hl7": "Same MRN, issued by a different lab",
     "lab-b-unmapped-local-code.hl7": "Lab's own test code with no translation",

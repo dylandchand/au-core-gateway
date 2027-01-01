@@ -23,6 +23,10 @@ golden:
   lab-b-results.hl7:
     records: 2
     all_pass: true
+  # A text result that has a unit: FHIR gives valueString nowhere for one, so it is kept as a note.
+  lab-text-result-with-unit.hl7:
+    records: 1
+    all_pass: true
 
 faults:
   ihi-bad-check-digit.hl7:

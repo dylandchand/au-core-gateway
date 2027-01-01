@@ -24,10 +24,8 @@ from gateway.ingest.patient_adapter import extract_identifiers
 from gateway.model.canonical import IngestIssue, LabReport, LabResult, SourceRef, Traced
 
 NUMBER = re.compile(r"^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)$")      # ASCII digits: others are not valid JSON numbers
-# A "unit" that says there is none: a UCUM annotation on its own ({nominal}) or "n/a".
 # OBX fields that change how a result is read, and that the gateway does not carry (HL7 v2.4, 7.4.2).
 NOT_CARRIED = {4: "sub-ID", 7: "reference range", 8: "abnormal flag", 9: "probability", 17: "observation method"}
-NO_UNIT = re.compile(r"^(\{[^{}]*\}|n/a)$", re.IGNORECASE)
 
 
 def _seg_ref(seg: Segment, occurrence: int, file: str, field: int | None = None,
@@ -114,9 +112,6 @@ def extract_lab_report(msg: Message, rules: dict) -> tuple[LabReport | None, lis
                                       f"result value {obx.field(obx_fields['value'])!r} has several parts; "
                                       "it is not converted rather than cut short", value.source))
         issues += _unread_fields(obx, n, file)
-        units = traced("units", 1)
-        if units.value and not NO_UNIT.match(units.value) and value_type.value not in r["numeric_types"]:
-            issues.append(_not_carried(f"the unit of a {value_type.value or 'untyped'} result,", units.value, units.source))
         effective_raw = traced("effective")
         effective, tz_missing = hl7_ts_to_iso(effective_raw.value) if effective_raw.value else ("", False)
 
@@ -146,7 +141,7 @@ def extract_lab_report(msg: Message, rules: dict) -> tuple[LabReport | None, lis
         report.results.append(LabResult(
             set_id=obx.value(1) or str(n),
             value_type=value_type, code=code, display=traced("code", 2),
-            code_system=code_system, value=value, units=units,
+            code_system=code_system, value=value, units=traced("units", 1),
             units_system=traced("units", 3),
             status=traced("status"), effective=Traced(effective, effective_raw.source),
             segment=_seg_ref(obx, n, file)))

@@ -223,6 +223,12 @@ def main() -> int:
     (faults / "lab-comment-not-carried.hl7").write_text(
         text + "NTE|1|L|Specimen haemolysed; interpret with care\r", encoding="utf-8", newline="")
 
+    # Golden: a text result with a unit ("<20" mg/dL: too low to measure). Valid and common, so it
+    # must convert cleanly with the unit kept.
+    low = ("ST", *GLUCOSE[1:3], "<20", *GLUCOSE[4:])
+    (golden / "lab-text-result-with-unit.hl7").write_text(
+        oru_r01(gold2, "GOLDLAB0003", "LR90000003", [low]), encoding="utf-8", newline="")
+
     print(f"Wrote {len(list(golden.glob('*.hl7')))} golden and {len(list(faults.glob('*.hl7')))} fault fixtures")
     return 0
 

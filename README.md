@@ -263,7 +263,7 @@ Each OBX becomes an `au-core-diagnosticresult-path` Observation for the linked p
 | `code` | OBX-3 | LOINC when OBX-3.3 is `LN`, check digit verified; an unknown coding system keeps the text and is flagged |
 | `subject` | linking | the Patient the report was matched to |
 | `effectiveDateTime` | OBX-14 | without inventing precision or a timezone |
-| `valueQuantity` / `valueString` | OBX-2, -5, -6 | the exact digits (`2.80` stays `2.80`); units exactly as sent (a text result cannot hold one, so it is reported); a value with several parts is an error, never cut short |
+| `valueQuantity` / `valueString` | OBX-2, -5, -6 | the exact digits (`2.80` stays `2.80`); units exactly as sent (a text value has no place for one, so it goes in `note`); a value with several parts is an error, never cut short |
 
 Results with a format problem, and the results of a report that matches no patient, are reported
 and not translated. Small runs validate every Observation. On every push the population run
@@ -272,8 +272,8 @@ plus a fixed sample; the weekly **full validation** checks all 384,727 one by on
 
 ## How it is proven
 
-**Fixtures are a contract.** `scripts/make_fixtures.py` generates, from a fixed seed, 3 golden
-files (5 patients, 4 lab reports from two labs) that must pass with zero errors and 25 fault files that each
+**Fixtures are a contract.** `scripts/make_fixtures.py` generates, from a fixed seed, 4 golden
+files (5 patients, 5 lab reports from two labs) that must pass with zero errors and 25 fault files that each
 break exactly one thing. `fixtures/expectations.yaml` records the exact error and HL7 field each
 must produce, and the integration tests (real validator, never mocked) require an exact match:
 every expected error at its field, and nothing else.
@@ -394,7 +394,7 @@ the same inputs, matched on record, issue and HL7 field, and exits 1 if anything
 
 - Results are not grouped into a pathology report (AU Base `au-pathologyreport`; AU Core 2.0.0 has
   no DiagnosticReport profile). Comments (NTE), reference ranges, abnormal flags, sub-IDs,
-  probabilities, observation methods and the unit of a text result are not carried into the record;
+  probabilities and observation methods are not carried into the record;
   each one the lab sends is reported as `ingest.not-carried`, so it is never lost without a word.
   Order details (OBR) and other segments are not carried, and not reported.
 - With no terminology server, codes are not checked against LOINC, UCUM or the Australian value

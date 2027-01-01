@@ -69,8 +69,9 @@ examples in `.../package/example/`. Do not answer from memory.
   flagged and the line number decides; same-named files in different folders get a number). Observation ids use the OBX occurrence, never OBX-1.
 - A value the gateway cannot represent faithfully (e.g. a multi-part OBX-5) is an ingest error,
   never truncated. A message naming several patients is an error and nothing in it is converted
-  (`ingest.several-patients`). Lab content with no place in the record (NTE, OBX-4/7/8/9/17, the
-  unit of a text result) is a warning (`ingest.not-carried`), never dropped in silence.
+  (`ingest.several-patients`). Lab content with no place in the record (NTE, OBX-4/7/8/9/17) is a
+  warning (`ingest.not-carried`), never dropped in silence. A text result's unit is kept in
+  `Observation.note`.
 - Resource ids come from `fhir_json.resource_id`: never cut or clean one by hand, or two records can
   share an id and overwrite each other. Name `encoding="utf-8"` on every text file read or written.
 - `gateway/identifiers/` holds check-digit algorithms (IHI, Medicare, LOINC Mod 10). Each is tested

@@ -113,8 +113,8 @@ def source_locations(inputs: list[Path]) -> dict[str, Path]:
 class ObservationSelection:
     """Decides which built Observations go to the validator.
 
-    Conformance depends on a result's shape: which test, value type, unit, status, and how
-    precise its time is (AU Core requires a time to at least the day, au-core-obs-02). Two
+    Conformance depends on a result's shape: which test, value type, unit, status, whether it
+    has a note, and how precise its time is (AU Core requires a time to at least the day, au-core-obs-02). Two
     final mg/dL glucose results timed to the second differ only in their numbers, which the
     profile does not constrain. So large runs validate the first result of every shape, plus a
     share chosen by a hash of the Observation id (the same results every run, on every machine).
@@ -137,7 +137,7 @@ class ObservationSelection:
         precision = {0: "none", 4: "year", 7: "month", 10: "day"}.get(len(when), "time")
         shape = (tuple((c.get("system"), c.get("code")) for c in obs["code"].get("coding", [])),
                  "Quantity" if q else "string" if "valueString" in obs else "none",
-                 q.get("system"), q.get("code"), obs.get("status"), precision)
+                 q.get("system"), q.get("code"), obs.get("status"), precision, "note" in obs)
         self.built += 1
         self.shapes.add(shape)
         if self.validate_all or always or shape not in self.shapes_validated:

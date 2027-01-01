@@ -58,7 +58,7 @@ def test_a_registration_naming_two_patients_registers_neither(tmp_path):
 
 # ---------------------------------------------------------------- content not carried over
 
-def test_comments_ranges_flags_and_units_left_behind_are_reported(tmp_path):
+def test_comments_ranges_and_flags_left_behind_are_reported(tmp_path):
     lab = LABS[0].replace("|%^^UCUM|||||F|", "|%^^UCUM|4.0-6.0|H|||F|", 1).replace(
         "\rOBX|2|", "\rNTE|1|L|Specimen haemolysed\rOBX|2|")
     report, _ = run(tmp_path, {"a.hl7": REGS[0], "l.hl7": lab})
@@ -67,11 +67,13 @@ def test_comments_ranges_flags_and_units_left_behind_are_reported(tmp_path):
     assert record["status"] == "pass" and record["observations"] == 2
 
 
-@pytest.mark.parametrize("unit, reported", [("mg/dL", True), ("{nominal}", False), ("n/a", False), ("", False)])
-def test_a_text_results_unit_is_reported_unless_it_says_there_is_none(tmp_path, unit, reported):
+@pytest.mark.parametrize("unit, kept", [("ug/L", True), ("ratio", True), ("{nominal}", False), ("n/a", False), ("", False)])
+def test_a_text_results_unit_is_kept_beside_the_value_unless_it_says_there_is_none(tmp_path, unit, kept):
     lab = LABS[1].replace("Cloudy urine (finding)||", f"Cloudy urine (finding)|{unit}^^UCUM|")
-    report, _ = run(tmp_path, {"a.hl7": REGS[1], "l.hl7": lab})
-    assert found(lab_record(report)) == ([("ingest.not-carried", "OBX(1)-6")] if reported else [])
+    report, resources = run(tmp_path, {"a.hl7": REGS[1], "l.hl7": lab})
+    obs = next(r for r in resources if r["resourceType"] == "Observation")
+    assert found(lab_record(report)) == [] and obs["valueString"] == "Cloudy urine (finding)"
+    assert obs.get("note") == ([{"text": f"Unit sent by the lab: {unit}"}] if kept else None)
 
 
 def test_an_unreadable_birth_date_on_a_report_is_said_not_skipped(tmp_path):
