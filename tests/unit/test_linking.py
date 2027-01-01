@@ -438,3 +438,54 @@ def test_a_registration_with_another_ihi_never_stands_in_for_an_exact_match():
     entry, report = lab(f"PID|1||{IHI}~{MRN}||||||")
     _link(people, [(entry, report)])
     assert (entry["linked_patient"], codes(entry)) == ("adt-A2", [])
+
+
+def test_a_renewed_card_and_a_correction_do_not_make_a_patient_someone_else():
+    new_card = CARD.replace("22968184811", "24774045385")
+    jane = "CITIZEN^JANE^^^^^L||19800215|F"
+    for before in (jane.replace("19800215", "19810215"), jane.replace("JANE", "JAYNE"), jane.replace("19800215", "1980")):
+        for card in (CARD, new_card):
+            entry = link_to(f"PID|1||{card}~{MRN}||{jane}", f"PID|1||{CARD}~{MRN}||{before}", f"PID|1||{new_card}~{MRN}||{jane}")
+            assert (entry["linked_patient"], codes(entry)) == ("adt-A2", [])
+
+
+def test_a_namesake_with_another_card_does_not_stop_a_card_only_report():
+    jane = f"PID|1||{CARD}||CITIZEN^JANE^^^^^L||19800215|F"
+    namesake = f"PID|1||24774045385^^^AUSHIC^MC~DL9^^^DEMOLAB^MR||CITIZEN^JANE^^^^^L||19800215|F"
+    for other in (namesake, namesake.replace("19800215", "")):
+        entry = link_to(jane, PID_JANE, other)
+        assert (entry["linked_patient"], entry["linked_by"], codes(entry)) == ("adt-A1", "medicare", [])
+
+
+def test_a_partial_birth_date_completed_later_is_not_a_difference():
+    for ids in (IHI, MRN):
+        full = "SMITH^JANE^^^^^L||19800215|F"
+        entry = registered_twice(ids, "CITIZEN^JANE^^^^^L||1980|F", full, full)
+        assert (entry["linked_patient"], codes(entry)) == ("adt-A2", [])
+
+
+def test_a_partial_birth_date_completed_later_is_not_another_person_on_the_card():
+    full = f"PID|1||{CARD}||CITIZEN^JANE^^^^^L||19800215|F"
+    for partial in ("1980", "198002"):
+        entry = link_to(full, full.replace("19800215", partial), full)
+        assert (entry["linked_patient"], entry["linked_by"], codes(entry)) == ("adt-A2", "medicare", [])
+
+
+def test_a_newborn_who_is_named_keeps_their_results():
+    named = "NGUYEN^MIA^^^^^L||20261010|F"
+    for ids in (IHI, MRN):
+        entry = registered_twice(ids, TWIN, named, named)
+        assert (entry["linked_patient"], codes(entry)) == ("adt-A2", [])
+
+
+def test_the_patients_own_former_ihi_is_flagged_not_refused():
+    before = PID_JANE.replace(IHI, OTHER_IHI)
+    entry = link_to(before, before, PID_JANE)                            # the lab still sends the old IHI
+    assert (entry["linked_patient"], entry["linked_by"]) == ("adt-A1", "mrn")   # the registration that had it
+    assert codes(entry) == [("warning", "link.demographic-mismatch", "PID-3[1]")]
+    # a twin's record number typed onto the other's registration looks the same: still the right twin
+    first, second = (f"PID|1||{ihi}~{MRN}||{TWIN}" for ihi in (IHI, OTHER_IHI))
+    assert link_to(first, first, second)["linked_patient"] == "adt-A1"
+    # but not when it is somebody else's, or the report does not say it is hers
+    assert link_to(before, before, PID_JANE, PID_TOM)["linked_patient"] is None
+    assert link_to(before.replace("CITIZEN^JANE^^^^^L||19800215|F", "|||"), before, PID_JANE)["linked_patient"] is None

@@ -65,6 +65,13 @@ def test_a_patient_segment_repeated_word_for_word_is_one_patient(tmp_path):
     assert found(rec) == [] and rec["linked_patient"] and rec["observations"] == rec["result_count"] == LABS[0].count("OBX|") + 1
 
 
+def test_empty_fields_at_the_end_of_a_repeated_patient_segment_mean_nothing(tmp_path):
+    seg = LABS[0].split("\r")
+    pid = next(s for s in seg if s.startswith("PID"))
+    report, _ = run(tmp_path, {"a.hl7": REGS[0], "l.hl7": "\r".join([*seg, pid + "|||", seg[-1]])})
+    assert found(lab_record(report)) == [] and lab_record(report)["linked_patient"]
+
+
 def test_refused_and_unmatched_reports_are_counted_apart(tmp_path):
     both = LABS[0] + "\r" + LABS[1].split("\r", 1)[1]
     report, _ = run(tmp_path, {"a.hl7": REGS[1], "l.hl7": both, "m.hl7": LABS[0]})

@@ -376,13 +376,13 @@ the same inputs, matched on record, issue and HL7 field, and exits 1 if anything
   somebody else, the valid IHI is not the one the patient is registered with, or two patients fit
   equally well and the report's own name and birth date do not settle it, it is filed under nobody
   (`link.conflicting-identifiers`). So is a report matched on an IHI that two different people are
-  registered with: one registration is wrong, and a person must settle it. A different name, birth date, sex or MRN from the same lab is a
+  registered with: a person must settle the registrations first. A different name, birth date, sex or MRN from the same lab is a
   warning, and so is a relative's Medicare number beside a stronger match.
 - **A Medicare number is weak evidence.** It counts only with its individual reference number (the
   11th digit), because a family can share a card, and it never overrules the lab's own MRN: a
   newborn is often registered under the mother's number. On its own it files a report only if the
-  given name and birth date match too, and nobody else registered fits them (newborn twins are
-  often both "Baby"). Blank, placeholder and mistyped numbers identify nobody.
+  given name and birth date match too, and nobody else registered fits them, unless their own
+  card rules them out (newborn twins are often both "Baby"). Blank, placeholder and mistyped numbers identify nobody.
 - **Two registrations are one patient only on evidence.** Registrations are never merged. Two count
   as one patient when they share the IHI and the MRN, or one of them and at least two of family
   name, first name and birth date with nothing else different but a surname. Then the one that

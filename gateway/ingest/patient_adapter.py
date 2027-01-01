@@ -69,9 +69,15 @@ def extract_identifiers(pid: Segment, rules: dict, file: str
 def other_patients(msg: Message) -> list[tuple[int, Segment]]:
     """The PID segments (2nd, 3rd...) that name someone other than the first. Some senders repeat
     the same PID before each group of results; one that repeats it word for word (its set id,
-    PID-1, aside) is the same patient. Any difference at all could be another person."""
+    PID-1, and empty fields at its end aside) is the same patient. Any other difference could be
+    another person."""
+    def content(pid: Segment) -> list[str]:
+        fields = list(pid.raw_fields[2:])
+        while fields and not fields[-1]:
+            fields.pop()
+        return fields
     first, *rest = msg.all("PID")
-    return [(n, pid) for n, pid in enumerate(rest, start=2) if pid.raw_fields[2:] != first.raw_fields[2:]]
+    return [(n, pid) for n, pid in enumerate(rest, start=2) if content(pid) != content(first)]
 
 
 def extract_patient(msg: Message, source: str, rules: dict) -> tuple[PatientRecord | None, list[IngestIssue]]:

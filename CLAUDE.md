@@ -51,7 +51,8 @@ examples in `.../package/example/`. Do not answer from memory.
   (`link.orphan-result`); a match with a different name, birth date, sex or same-issuer MRN is a
   warning (`link.demographic-mismatch`), never an error. Identifiers that name two people (another
   registered patient's, a valid IHI that is not the matched patient's, or two patients who fit
-  equally well when the report's own details do not settle it) are an error and filed under nobody (`link.conflicting-identifiers`). Only an IHI or
+  equally well when the report's own details do not settle it, and always two different people
+  registered with the IHI that matched) are an error and filed under nobody (`link.conflicting-identifiers`). Only an IHI or
   Medicare number that passes its check identifies anyone (Medicare with its IRN, 11 digits), and a
   Medicare number never overrules the lab's own MRN (newborns share their mother's); alone, it links
   only when given name and birth date match and nobody else registered fits them, else it is not

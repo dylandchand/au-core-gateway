@@ -13,7 +13,7 @@ take the patient who fits the report's identifiers best, and refuse when two peo
   3. If two people fit equally well, the report's own name and birth date may settle it. If they
      do not, or an identifier names somebody else, the report is filed under nobody
      (link.conflicting-identifiers). So is one matched on an IHI that two different people are
-     registered with: one of those registrations is wrong, and a person must settle it. If it is unsure that they are two, it goes to the one that
+     registered with: a person must settle the registrations first. If it is unsure that they are two, it goes to the one that
      agrees best, or to the latest with a warning.
 
 What counts as an identifier: an IHI or Medicare number that passes its own check, and an MRN with
@@ -126,7 +126,10 @@ def _agree(a: Details, b: Details) -> set[str]:
 
 
 def _clash(a: Details, b: Details) -> set[str]:
-    return {d for d in a if a[d] and b[d] and a[d] != b[d]}
+    """What is recorded in both and cannot both be right. A birth date known only to the year or
+    month does not clash with a full one that starts the same."""
+    return {d for d in a if a[d] and b[d] and a[d] != b[d]
+            and not (d == "birth date" and (a[d].startswith(b[d]) or b[d].startswith(a[d])))}
 
 
 WHO = ("family", "given", "birth date")
@@ -140,7 +143,7 @@ def _who(a: Details, b: Details) -> tuple[int, int]:
         if a[d] and b[d]:
             if a[d] == b[d]:
                 agree += 1
-            else:
+            elif d != "birth date" or not (a[d].startswith(b[d]) or b[d].startswith(a[d])):
                 clash += 1
     if clash >= 2 and a["family"] and a["given"] and (a["family"], a["given"]) == (b["given"], b["family"]):
         return agree + 2, clash - 2
@@ -171,8 +174,9 @@ def _relation(a: Registration, b: Registration) -> str:
     shared = {k[0] for k in a.keys & b.keys if k[0] != "medicare"}
     if len(shared) != 1:
         return SAME if shared else DIFFERENT
-    if clash >= 2:
-        return DIFFERENT
+    born = a.details["birth date"]
+    if clash >= 2 and not (len(born) == len("2026-10-10") and born == b.details["birth date"]):
+        return DIFFERENT                     # with the same full birth date: perhaps a newborn who was named
     if agree >= 2 and (not clash or _confirms(a.details, b.details)):
         return SAME                          # also when a surname changed
     return UNSURE
@@ -241,9 +245,10 @@ def _candidates(given: dict, details: Details, registered: dict[Key, list[Regist
                 found[r] = None              # an old number, but theirs
                 break
             if card_only and _confirms(details, who.details) and not _differ(keys, who.keys, "mrn"):
-                # Not enough if anyone else registered fits the name and birth date.
+                # Not enough if anyone else registered, and not with another card, fits the name and birth date.
                 found |= {who: None} | {o: None for o in matched + registered[_name(who.details)]
-                                        if not _clash(details, o.details)}
+                                        if not _clash(details, o.details) and not _differ(keys, o.keys, "medicare")
+                                        and o.details["birth date"] in ("", details["birth date"])}
                 break
     return list(found)
 
@@ -276,8 +281,8 @@ def _settle(tied: list[Registration], given: dict, details: Details) -> tuple[Re
             if _score(details, r.details) == _score(details, best.details):
                 if _differ(best.keys, r.keys, "ihi") or _differ(best.keys, r.keys, "mrn"):
                     return None
-                what = " and ".join(sorted(d for d in _clash(best.details, r.details))) or "details"
-                return best, f"is registered twice with a different {what} ({r.record_id} and {best.record_id}), and " \
+                what = " and ".join(sorted(_clash(best.details, r.details)))
+                return best, f"is registered twice with {'a different ' + what if what else 'different details'} ({r.record_id} and {best.record_id}), and " \
                              f"the report does not say which is right; filed under {best.record_id}"
     return best, ""
 
@@ -320,7 +325,7 @@ def link(entry: dict, report: LabReport, registered: dict[Key, list[Registration
         rival = next(r for r in found if r not in person)
         two = f"the {used.kind.upper()} fits two different patients ({rival.record_id} and {best.record_id})"
         if used.kind == "ihi" and any(_relation(best, r) == DIFFERENT for r in found if r is not best):
-            return refuse(f"{two}; an IHI belongs to one person, so one registration is wrong; not filed under either",
+            return refuse(f"{two}; an IHI belongs to one person, so the registrations must be settled first; not filed under either",
                           used.value.source)
         settled = None if used.kind == "medicare" else _settle(found, given, details)
         if settled is None:
@@ -386,17 +391,19 @@ def _conflict(person: list[Registration], given: dict, details: Details,
               registered: dict[Key, list[Registration]]) -> tuple[object, str] | None:
     """The identifier that shows the report cannot be filed under this patient, and why."""
     known = {k for r in person for k in r.keys}
+    confirmed = any(_confirms(details, p.details) for p in person)
     for k, ident in given.items():
         if any(k in r.keys and k not in r.doubtful for r in person):
             continue
         others = [r for r in registered.get(k, []) if r not in person and k not in r.doubtful]
         if k[0] == "medicare":               # a relative on the same card is not a second person, unless
             others = [r for r in others      # this patient has another card, or the details are the relative's
-                      if k not in known and (_differ({k}, known, "medicare") or (
-                          _confirms(details, r.details) and not any(_confirms(details, p.details) for p in person)))]
+                      if k not in known and (_differ({k}, known, "medicare") or _confirms(details, r.details))
+                      and not (confirmed and (not _differ({k}, known, "medicare")      # nor is a card they renewed
+                                              or any(_relation(p, r) == UNSURE for p in person)))]
         if others:
             return ident, f"is registered to another patient ({others[0].record_id})"
-        if k[0] == "ihi" and _differ({k}, known, "ihi"):
+        if k[0] == "ihi" and _differ({k}, known, "ihi") and not (confirmed and any(k in p.former for p in person)):
             return ident, "is not the IHI this patient is registered with"
     return None
 
