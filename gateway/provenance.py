@@ -45,7 +45,7 @@ def describe(inputs: list[Path]) -> list[dict]:
         try:
             shown = path.resolve().relative_to(ROOT).as_posix()
         except ValueError:
-            shown = path.name        # outside the project: a published page never shows a computer's folders
+            shown = path.resolve().name or "input"        # outside the project: a published page never shows a computer's folders
         manifest = folder / MANIFEST
         if manifest.is_file():
             entry = json.loads(manifest.read_text(encoding="utf-8")) | {"path": shown}

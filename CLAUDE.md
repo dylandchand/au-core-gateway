@@ -51,13 +51,14 @@ examples in `.../package/example/`. Do not answer from memory.
   (`link.orphan-result`); a match with a different name, birth date, sex or same-issuer MRN is a
   warning (`link.demographic-mismatch`), never an error. Identifiers that name two people (another
   registered patient's, a valid IHI that is not the matched patient's, or two patients who fit
-  equally well) are an error and filed under nobody (`link.conflicting-identifiers`). Only an IHI or
+  equally well when the report's own details do not settle it) are an error and filed under nobody (`link.conflicting-identifiers`). Only an IHI or
   Medicare number that passes its check identifies anyone (Medicare with its IRN, 11 digits), and a
   Medicare number never overrules the lab's own MRN (newborns share their mother's); alone, it links
-  only when given name and birth date match, else it is `link.orphan-result`. Two
-  registrations are one patient only if nothing sets them apart (see `_is_update`); the latest then
-  stands, but one with an error never replaces one without. Never move a report on a shared
-  identifier alone: every case in `tests/unit/test_linking.py` once reached the wrong person.
+  only when given name and birth date match and nobody else registered fits them, else it is not
+  filed. Registrations are never merged: two are one patient only on positive evidence
+  (`_relation`), and then the one that agrees best with the report stands, then the latest; one
+  with an error never replaces one without. Never move a report on a shared identifier alone: most
+  cases in `tests/unit/test_linking.py` once reached the wrong person.
   Every result becomes an Observation; results with an ingest error are not converted. Small runs
   validate every Observation; large runs validate every result shape plus a deterministic sample
   (`ObservationSelection`), and the report says which.
@@ -131,7 +132,8 @@ examples in `.../package/example/`. Do not answer from memory.
   through the unchanged pipeline (validator off) and remembers the registrations read so lab
   reports can link, and holds lab reports whose patient is not registered yet (still answered AE,
   `link.orphan-result`), filing (or refusing) them when a registration sharing an identifier arrives; a
-  filing is checked afresh and sends no second ACK, and the queue is capped (`MAX_HELD`). A message
+  filing is checked afresh and sends no second ACK, and the queue is capped (`MAX_HELD`). A held
+  report that is refused is kept (`refused`) and filed if a corrected registration settles it. A message
   is known by sender (MSH-3, MSH-4) + control ID: the same message again is a duplicate, answered
   with the original's code and not processed (unless nothing of it was kept: the queue was full, or
   its identifiers conflicted); a different message reusing the ID is processed with

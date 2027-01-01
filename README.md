@@ -372,15 +372,19 @@ the same inputs, matched on record, issue and HL7 field, and exits 1 if anything
 - **The best fit wins, and a tie is refused.** When several patients share an identifier, the one
   who matches on the strongest, then on the most, gets the report. If an identifier belongs to
   somebody else, the valid IHI is not the one the patient is registered with, or two patients fit
-  equally well, it is filed under nobody (`link.conflicting-identifiers`). A different name, birth
-  date, sex or MRN from the same lab is a warning.
+  equally well and the report's own name and birth date do not settle it, it is filed under nobody
+  (`link.conflicting-identifiers`). A different name, birth date, sex or MRN from the same lab is a
+  warning, and so is a relative's Medicare number beside a stronger match.
 - **A Medicare number is weak evidence.** It counts only with its individual reference number (the
   11th digit), because a family can share a card, and it never overrules the lab's own MRN: a
   newborn is often registered under the mother's number. On its own it files a report only if the
-  given name and birth date match too. Blank, placeholder and mistyped numbers
-  identify nobody.
-- **The latest registration counts.** An update or a corrected resend replaces what was known of a
-  patient; a registration with an error never replaces one without.
+  given name and birth date match too, and nobody else registered fits them (newborn twins are
+  often both "Baby"). Blank, placeholder and mistyped numbers identify nobody.
+- **Two registrations are one patient only on evidence.** Registrations are never merged. Two count
+  as one patient when they share the IHI and the MRN, or one of them and the same name or birth
+  date; then the one that agrees best with the report stands, and after that the latest. An IHI
+  that was later corrected or deleted names nobody. A registration with an error never replaces one
+  without.
 - **One patient per message.** HL7 lets one lab message report on several patients. The gateway does
   not split them: it converts nothing and says so.
 - **An MRN matches only within the organisation that issued it.** IHI and Medicare numbers are

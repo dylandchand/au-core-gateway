@@ -83,6 +83,9 @@ class Session:
         self.registered: list[str] = []     # texts of the registrations read, in arrival order
         self._seen: set[str] = set()
         self.held: list[dict] = []          # lab reports waiting for their patient, oldest first
+        # Held reports that were then refused (their identifiers named two people). The sender gets no
+        # second ACK, so they are kept, to be filed if a corrected registration settles it.
+        self.refused: list[dict] = []
         self.seen: dict[str, dict] = {}     # sender + control ID -> what the gateway answered
         self.count = 0
         self.state = Path(state) if state else None
@@ -90,6 +93,7 @@ class Session:
             saved = json.loads(self.state.read_text(encoding="utf-8"))
             self.registered, self.held, self.count = saved["registered"], saved["held"], saved["count"]
             self.seen = saved.get("seen", {})
+            self.refused = saved.get("refused", [])
             self._seen = set(self.registered)
 
     def _save(self) -> None:
@@ -97,7 +101,7 @@ class Session:
             self.state.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.state.with_suffix(".tmp")
             tmp.write_text(json.dumps({"registered": self.registered, "held": self.held, "count": self.count,
-                                       "seen": self.seen}), encoding="utf-8")
+                                       "seen": self.seen, "refused": self.refused}), encoding="utf-8")
             tmp.replace(self.state)          # never a half-written state file
 
     def receive_bytes(self, raw: bytes) -> dict:
@@ -166,6 +170,10 @@ class Session:
                 words += f"; not held (queue full at {MAX_HELD})"
         a = acks.build(code, words, ack_id, when, msg)
 
+        if record and record["kind"] == "lab-report" and (held or record.get("linked_patient")):
+            kept = text.strip("\r\n")         # sent again, and now held or filed: not waiting here as well
+            self.refused = [r for r in self.refused if r["text"] != kept]
+
         released = []
         if record and record["kind"] == "patient" and record["resources"]:
             # A message sent again unchanged is the same registration: remember it once, so
@@ -174,7 +182,7 @@ class Session:
             if kept not in self._seen:
                 self._seen.add(kept)
                 self.registered.append(kept)
-                released = self._release(when, _ids(text))
+                released = self._release(when, self._ids_of_patient(text))
         if key and not refused:
             self.seen.pop(key, None)
             self.seen[key] = {"n": n, "code": code, "kind": record["kind"] if record else "unreadable", "digest": digest}
@@ -202,17 +210,26 @@ class Session:
         return acks.ACCEPT, "Accepted" + (f" with {len(warnings)} warning{'s' if len(warnings) > 1 else ''}"
                                           if warnings else "")
 
+    def _ids_of_patient(self, text: str) -> set[str]:
+        """A new registration's identifiers, and those on earlier registrations that share one with
+        it: a correction need not repeat them all."""
+        ids = _ids(text)
+        if self.held or self.refused:
+            ids |= {i for other in map(_ids, self.registered) if other & ids for i in other}
+        return ids
+
     def _release(self, when: datetime, ids: set[str]) -> list[dict]:
-        """Try again the held reports that share an identifier with the new registration; release
-        those that now match a patient, filed or refused (link.conflicting-identifiers). Each keeps its own message number, so its record id is
-        the one it had when it arrived."""
-        released, still = [], []
-        for h in self.held:
-            if not ids & _ids(h["text"]):
-                still.append(h)
-                continue
-            record = self._check(h["text"], h["name"])
-            if record and not any(i["message_id"] == ORPHAN for i in record["issues"]):
+        """Try again the reports that share an identifier with the new registration; release those
+        that now match a patient, filed or refused (link.conflicting-identifiers). One refused
+        before is released again only if it is now filed. Each keeps its own message number, so its
+        record id is the one it had when it arrived."""
+        released, still, refused = [], [], []
+        for h, before in [(h, False) for h in self.held] + [(h, True) for h in self.refused]:
+            record = self._check(h["text"], h["name"]) if ids & _ids(h["text"]) else None
+            filed = bool(record and record.get("linked_patient"))
+            if before and not filed:
+                refused.append(h)
+            elif record and not any(i["message_id"] == ORPHAN for i in record["issues"]):
                 code, words = self._verdict(record)
                 released.append({
                     "n": h["n"], "control_id": h["control_id"], "held_since": h["held_since"],
@@ -220,14 +237,19 @@ class Session:
                     "code": code, "code_name": acks.CODE_NAMES[code], "text": words,
                     "issues": record["issues"], "lines": text_lines(h["text"]),
                     "record_id": record["record_id"], "linked_patient": record.get("linked_patient"),
-                    "filed": record.get("linked_patient") is not None,
+                    "filed": filed,
                     "resources": len(record["resources"]),
                 })
-                if not released[-1]["filed"]:      # refused: nothing of it was kept
-                    self.seen.pop(_sender_key(parse_text(h["text"])[0]), None)
+                key = _sender_key(parse_text(h["text"])[0])
+                if not filed:                  # refused: checked afresh if it is sent again
+                    refused.append(h)
+                    self.seen.pop(key, None)
+                elif key and key not in self.seen:       # filed after being refused: a resend is a duplicate
+                    self.seen[key] = {"n": h["n"], "code": code, "kind": record["kind"],
+                                      "digest": hashlib.sha256(h["text"].encode("utf-8")).hexdigest()}
             else:
                 still.append(h)
-        self.held = still
+        self.held, self.refused = still, refused[-MAX_HELD:]
         return released
 
     @staticmethod

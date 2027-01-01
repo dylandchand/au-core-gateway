@@ -138,10 +138,10 @@ LABELS: dict[str, tuple[str, str]] = {
     "mapping.unmapped-code": ("Code with no mapping",
                               "The sender used a code the rules file does not translate. The gateway refuses to guess."),
     "link.orphan-result": ("Results for an unregistered patient",
-                           "No registered patient has any of this report's identifiers, so the results cannot be filed."),
+                           "Nothing in this report says for certain which registered patient it belongs to, so the results cannot be filed."),
     "link.conflicting-identifiers": ("Identifiers name different patients",
-                                     "One identifier in this report matches a registered patient and another does not belong to "
-                                     "them. Either could be the mistake, so the results were not filed under anyone."),
+                                     "This report's identifiers fit more than one patient, or one of them is not the matched "
+                                     "patient's. Any of them could be the mistake, so the results were not filed under anyone."),
     "link.demographic-mismatch": ("Patient details differ",
                                   "The strongest identifier matches a registered patient, but the name, birth date, sex or another identifier "
                                   "differs from the registration. A person should check it is the right patient."),

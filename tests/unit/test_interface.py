@@ -244,3 +244,41 @@ def test_a_report_refused_for_conflicting_identifiers_is_checked_again_when_rese
     assert [r["filed"] for r in s.receive(reg.replace(right, wrong))["released"]] == [False]
     s.receive(reg.replace("|GOLD0001|", "|GOLD0001B|"))
     assert s.receive(lab)["code"] == acks.ACCEPT
+
+
+def test_a_held_report_refused_by_a_wrong_registration_is_filed_once_it_is_corrected(tmp_path):
+    lab, reg = first(LAB), first(REG)
+    right, wrong = (m.split("PID|1||")[1].split("^")[0] for m in (reg, first(REG, 1)))
+    state = tmp_path / "state.json"
+    s = Session(tmp_path / "w1", clock=lambda: T0, state=state)
+    assert s.receive(lab)["held"]
+    assert [r["filed"] for r in s.receive(reg.replace(right, wrong))["released"]] == [False]
+    s = Session(tmp_path / "w2", clock=lambda: T0, state=state)            # kept over a restart
+    [filed] = s.receive(reg.replace("|GOLD0001|", "|GOLD0001B|"))["released"]
+    assert filed["filed"] and filed["n"] == 1 and filed["code"] == acks.ACCEPT
+    again = s.receive(lab)                                                 # filed once, not twice
+    assert again["duplicate_of"] == 1 and again["code"] == acks.ACCEPT and not s.refused
+
+
+def test_a_refused_report_sent_again_and_filed_is_not_filed_a_second_time(tmp_path):
+    lab, reg = first(LAB), first(REG)
+    right, wrong = (m.split("PID|1||")[1].split("^")[0] for m in (reg, first(REG, 1)))
+    s = session(tmp_path)
+    s.receive(lab)
+    s.receive(reg.replace(right, wrong))
+    assert len(s.refused) == 1 and s.receive(lab)["code"] == acks.ERROR and len(s.refused) == 1
+    s.refused[0]["text"] = lab.strip("\r\n")
+    s.registered.clear()                                                   # the wrong registration is withdrawn
+    assert s.receive(lab)["held"] and not s.refused
+
+
+def test_a_correction_that_repeats_only_one_identifier_still_releases(tmp_path):
+    ihi, *rest = first(REG).split("PID|1||")[1].split("|")[0].split("~")
+    card, mrn = next(i for i in rest if "^MC" in i), next(i for i in rest if "^MR" in i)
+    ids, born = "~".join([ihi, *rest]), first(REG).split("PID|1||")[1].split("|")[4]
+    lab_ids = first(LAB).split("PID|1||")[1].split("|")[0]
+    s = session(tmp_path)
+    s.receive(first(REG).replace(ids, f"{card}~{mrn}").replace(f"|{born}|", "|19010101|"))       # a wrong birth date
+    assert s.receive(first(LAB).replace(lab_ids, card))["held"]
+    [filed] = s.receive(first(REG).replace(ids, mrn).replace("|GOLD0001|", "|GOLD0001B|"))["released"]
+    assert filed["filed"]

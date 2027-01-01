@@ -115,7 +115,8 @@ python -m gateway send fixtures/golden                      # sends files, print
 ```
 
 The state file is JSON: `registered` (the registrations read), `held` (lab reports waiting for their
-patient, with `held_since`) and `seen` (the messages already answered, for spotting resends).
+patient, with `held_since`), `refused` (held reports that then fitted two patients, kept in case a
+corrected registration settles it) and `seen` (the messages already answered, for spotting resends).
 
 ## Recording an incident
 

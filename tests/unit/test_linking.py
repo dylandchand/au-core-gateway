@@ -7,21 +7,26 @@ from gateway.mapping.patient_builder import build_patient
 from gateway.pipeline import _link
 
 RULES = load_rules("demo-lab")
+RULES_B = load_rules("demo-lab-b")       # the second lab: it can quote its own MRN and DEMOLAB's
 MSH = r"MSH|^~\&|DEMOLAB|QLD|GW|AU|20261012083000+1000||{type}|{ctrl}|P|2.4"
 PID_JANE = "PID|1||8003608333647261^^^AUSHIC^NI~22968184811^^^AUSHIC^MC~DL1^^^DEMOLAB^MR||CITIZEN^JANE^^^^^L||19800215|F"
 OBX = "OBX|1|NM|4548-4^Hemoglobin A1c^LN||6.1|%^^UCUM|||||F|||20261012083000+1000"
 
 
+def rules_for(pid: str) -> dict:
+    return RULES_B if "^^^DEMOLAB2^MR" in pid else RULES
+
+
 def registered(pid: str = PID_JANE):
     msg = parse_text("\r".join([MSH.format(type="ADT^A04^ADT_A01", ctrl="A1"), pid]), file="adt.hl7")[0]
-    rec, _ = extract_patient(msg, "", RULES)
-    patient, _, _ = build_patient(rec, RULES)
+    rec, _ = extract_patient(msg, "", rules_for(pid))
+    patient, _, _ = build_patient(rec, rules_for(pid))
     return {"record_id": "adt-A1", "issues": []}, patient
 
 
 def lab(pid: str):
     msg = parse_text("\r".join([MSH.format(type="ORU^R01^ORU_R01", ctrl="R1"), pid, OBX]), file="oru.hl7")[0]
-    report, _ = extract_lab_report(msg, RULES)
+    report, _ = extract_lab_report(msg, rules_for(pid))
     return {"record_id": "oru-R1", "issues": []}, report
 
 
@@ -286,3 +291,80 @@ def test_one_patient_registered_twice_by_a_lab_still_links():
     assert link_to(twice, PID_JANE, twice)["linked_patient"] == "adt-A2"
     entry = link_to(PID_JANE.replace(f"~{MRN}", ""), PID_JANE, twice)     # no MRN: the later one
     assert (entry["linked_patient"], codes(entry)) == ("adt-A2", [])
+
+
+# Nothing is merged: a registration that matches better is never passed over for another that looks
+# like the same patient. Each case below went wrong while registrations were folded together.
+
+TWIN = "CITIZEN^BABY^^^^^L||20261010|F"                                   # both twins, before they are named
+TWIN_1, TWIN_2 = f"PID|1||{OTHER_IHI}~{CARD}~DL2^^^DEMOLAB^MR||{TWIN}", f"PID|1||{CARD}~DL3^^^DEMOLAB^MR||{TWIN}"
+
+
+def test_twins_registered_under_one_name_and_card_stay_two_people():
+    for second in (TWIN_2, f"PID|1||{CARD}||{TWIN}", f"PID|1||{CARD}~B3^^^DEMOLAB2^MR||{TWIN}"):
+        for order, n in (((TWIN_1, second), 1), ((second, TWIN_1), 2)):
+            entry = link_to(TWIN_1, *order)
+            assert (entry["linked_patient"], codes(entry)) == (f"adt-A{n}", [])
+    card_only = f"PID|1||{CARD}||{TWIN}"
+    for second in (TWIN_2, TWIN_2.replace("20261010", ""), TWIN_2.replace(f"{CARD}~", "")):
+        entry = link_to(card_only, TWIN_1, second)                       # it could be either of them
+        assert entry["linked_patient"] is None
+        assert codes(entry) == [("error", "link.conflicting-identifiers", "PID-3[1]")]
+
+
+def test_a_record_number_typed_onto_a_relative_does_not_take_over():
+    father, son = (f"PID|1||{ids}||SMITH^JOHN^^^^^L||{born}|M" for ids, born in
+                   ((f"{IHI}~{MRN}", "19500101"), (MRN, "19800101")))
+    mother, baby = f"PID|1||{IHI}~{MRN}||CITIZEN^JANE^^^^^L|||F", f"PID|1||{MRN}||{TWIN}"
+    for report, *people in ((father, father, son), (father.replace("19500101", ""), father, son),
+                            (mother, mother, baby), (mother.replace("CITIZEN^JANE^^^^^L|||F", "|||"), mother, baby)):
+        entry = link_to(report, *people)
+        assert (entry["linked_patient"], codes(entry)) == ("adt-A1", [])
+
+
+def test_a_number_on_two_registrations_is_settled_by_the_reports_own_details():
+    jane = f"PID|1||{MRN}||CITIZEN^JANE^^^^^L||19800215|F"
+    for before in ("UNKNOWN^UNKNOWN^^^^^L||19000101|F", "JANE^CITIZEN^^^^^L||19800215|F",
+                   "CITIZEN^JANE^^^^^L||19810215|F", "OTHER^TOM^^^^^L||19700101|M"):
+        entry = link_to(jane, f"PID|1||{MRN}||{before}", jane)
+        assert (entry["linked_patient"], entry["linked_by"], codes(entry)) == ("adt-A2", "mrn", [])
+
+
+def test_a_corrected_name_with_every_identifier_unchanged_is_the_same_patient():
+    for before in ("JANE^CITIZEN^^^^^L||19800215|F", "SMITH^BABY^^^^^L||19800216|F"):
+        entry = link_to(PID_JANE, PID_JANE.replace("CITIZEN^JANE^^^^^L||19800215|F", before), PID_JANE)
+        assert (entry["linked_patient"], codes(entry)) == ("adt-A2", [])
+
+
+def test_an_ihi_deleted_or_corrected_later_does_not_bring_its_owners_results():
+    wrong = PID_JANE.replace(IHI, OTHER_IHI)                             # Jane, with Tom's IHI
+    for correction in (wrong.replace("8003608833357361", '""'),          # HL7's "delete this value"
+                       PID_JANE.replace("19800215", "19800216")):        # the birth date corrected as well
+        for report in (f"PID|1||{OTHER_IHI}||||||", f"PID|1||{OTHER_IHI}||OTHER^TOM^^^^^L||19700101|M"):
+            entry = link_to(report, wrong, correction)
+            assert entry["linked_patient"] is None and codes(entry) == [("error", "link.orphan-result", "PID-3")]
+
+
+def test_a_card_name_and_birth_date_of_somebody_else_are_refused():
+    bob = f"PID|1||{OTHER_IHI}~DL2^^^DEMOLAB^MR||OTHER^BOB^^^^^L||19700101|M"     # no card on his registration
+    entry = link_to(f"PID|1||{CARD}~DL2^^^DEMOLAB^MR||CITIZEN^JANE^^^^^L||19800215|F", PID_JANE, bob)
+    assert entry["linked_patient"] is None
+    assert codes(entry) == [("error", "link.conflicting-identifiers", "PID-3[1]")]
+
+
+def test_a_card_on_an_earlier_registration_still_counts_after_a_correction():
+    wrong, right = f"PID|1||{CARD}~{MRN}||CITIZEN^JANE^^^^^L||19810215|F", f"PID|1||{MRN}||CITIZEN^JANE^^^^^L||19800215|F"
+    entry = link_to(f"PID|1||{CARD}||CITIZEN^JANE^^^^^L||19800215|F", wrong, right)
+    assert (entry["linked_patient"], entry["linked_by"], codes(entry)) == ("adt-A2", "medicare", [])
+
+
+def test_one_patient_at_two_labs_links_when_the_report_quotes_both_numbers():
+    here, there = f"PID|1||{MRN}||CITIZEN^JANE^^^^^L||19800215|F", "PID|1||B1^^^DEMOLAB2^MR||CITIZEN^JANE^^^^^L||19800215|F"
+    both = here.replace(MRN, f"{MRN}~B1^^^DEMOLAB2^MR")
+    assert {i.namespace for i in lab(both)[1].patient_identifiers if i.kind == "mrn"} == {
+        i["system"] for pid in (here, there) for i in registered(pid)[1]["identifier"]}        # two issuers, both read
+    entry = link_to(both, here, there)
+    assert entry["linked_patient"] and codes(entry) == []
+    # but not when the details are somebody else's, or the report gives none
+    for report, other in ((both, there.replace("JANE", "TOM")), (both.replace("CITIZEN^JANE^^^^^L||19800215|F", "|||"), there)):
+        assert link_to(report, here, other)["linked_patient"] is None

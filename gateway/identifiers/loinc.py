@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import re
 
-FORMAT = re.compile(r"^(\d{1,7})-(\d)$")
+FORMAT = re.compile(r"^(\d{1,7})-(\d)$", re.ASCII)
 
 
 def mod10(digits: str) -> int:
