@@ -55,6 +55,19 @@ def test_unlinked_lab_report_is_marked(tmp_path):
     assert data["rows"][0][8] == -2
 
 
+def test_why_a_lab_report_was_not_filed_is_told_apart(tmp_path):
+    res = write_sources(tmp_path)
+    why = {"ingest.several-patients": -5, "link.conflicting-identifiers": -3, "link.orphan-result": -2}
+    recs = [record(f"l{n}", kind="lab-report", status="fail", linked_patient=None, issues=[issue(mid, stage="link")])
+            for n, mid in enumerate(why)]
+    assert [row[8] for row in dash.build_data(report(recs), tmp_path, res)["rows"]] == list(why.values())
+    # every place on the page that words one of these reasons words them all
+    page = (Path(dash.__file__).parent / "template.html").read_text(encoding="utf-8")
+    worded = re.findall(r'\{ "-3": [^}]*\}', page)
+    assert len(worded) == 3 and all('"-4": ' in w and '"-5": ' in w for w in worded)
+    assert all(f"r[R.link] === {code}) return" in page for code in (-3, -4, -5))
+
+
 def test_detail_carries_hl7_lines_fhir_and_traced_issue_line(tmp_path):
     res = write_sources(tmp_path)
     data = dash.build_data(report([record("p1", status="fail", issues=[issue("Validation_VAL_Profile_Minimum")])]), tmp_path, res)

@@ -1035,7 +1035,7 @@ __SITE_FOOTER__
       const badges = r[R.err] ? pill("error", plural(r[R.err], "error"))
                    : toCheck ? pill("warning", "Check") : pill("pass", "Passed");
       const sub = r[R.kind] === "L"
-        ? (r[R.link] >= 0 ? `${plural(r[R.res], "test result")}` : `${plural(r[R.res], "test result")} · ${{ "-3": "fits two patients", "-4": "not read" }[r[R.link]] || "no patient match"}`)
+        ? (r[R.link] >= 0 ? `${plural(r[R.res], "test result")}` : `${plural(r[R.res], "test result")} · ${{ "-3": "fits two patients", "-4": "not read", "-5": "names several patients" }[r[R.link]] || "no patient match"}`)
         : esc(D.files[r[R.file]].split("/").pop());
       return `<button class="rec" data-row="${i}" aria-current="${i === st.selected}">
         <span class="stripe ${r[R.pass] ? "pass" : "fail"}"></span>
@@ -1175,7 +1175,7 @@ __SITE_FOOTER__
   function observationsPane(r, d, missing) {
     const list = d.observations || [];
     const notes = [];
-    if (r[R.link] < 0) notes.push({ "-3": "This report's identifiers fit more than one patient, so none of its results were translated.", "-4": "This report could not be read, so none of its results were translated." }[r[R.link]] || "This report was not matched to a patient, so none of its results were translated.");
+    if (r[R.link] < 0) notes.push({ "-3": "This report's identifiers fit more than one patient, so none of its results were translated.", "-4": "This report could not be read, so none of its results were translated.", "-5": "This message names more than one patient, so none of its results were translated." }[r[R.link]] || "This report was not matched to a patient, so none of its results were translated.");
     else {
       const notBuilt = r[R.res] - r[R.obs];
       if (notBuilt > 0) notes.push(`${fmt(notBuilt)} of ${plural(r[R.res], "result")} were not translated because of a format problem, highlighted in the lab's message.`);
@@ -1212,6 +1212,7 @@ __SITE_FOOTER__
     }
     if (r[R.kind] === "L") {
       if (r[R.link] === -3) return `This lab report's identifiers fit more than one patient, so nothing in it (${plural(r[R.res], "test result")}) was filed. Any of them could be the mistake, so the gateway refuses to choose; the problem below shows where.`;
+      if (r[R.link] === -5) return `This message names more than one patient, so nothing in it (${plural(r[R.res], "test result")}) was filed. The gateway reads one patient per message and never guesses whose results they are; the problem below shows where.`;
       if (r[R.link] === -4) return "The gateway could not read this lab report, so nothing in it was filed. The problem below says why.";
       if (r[R.link] < 0) return `No registered patient matches this lab report for certain, so its ${plural(r[R.res], "test result")} could not be filed. The gateway flags it instead of guessing who it belongs to.`;
       const by = d && d.linked_by ? ` using their ${LINK_NAME[d.linked_by] || d.linked_by}` : "";
@@ -1243,7 +1244,7 @@ __SITE_FOOTER__
     if (r[R.kind] === "L") {
       link = r[R.link] >= 0
         ? `<span>Patient: <button class="linkbtn" data-goto="${r[R.link]}">open the matched registration</button><span class="tech"> (${esc(rows[r[R.link]][R.id])}${d && d.linked_by ? `, by ${esc(d.linked_by.toUpperCase())}` : ""})</span></span>`
-        : `<span class="drop">${{ "-3": "Filed under nobody: it fits more than one patient", "-4": "Not read, so not matched to a patient" }[r[R.link]] || "Not matched to any registered patient"}</span>`;
+        : `<span class="drop">${{ "-3": "Filed under nobody: it fits more than one patient", "-4": "Not read, so not matched to a patient", "-5": "Filed under nobody: the message names more than one patient" }[r[R.link]] || "Not matched to any registered patient"}</span>`;
     }
     const where = d && d.hl7.length ? `${esc(D.files[r[R.file]])}, lines ${d.hl7[0][0]}–${d.hl7[d.hl7.length - 1][0]}` : esc(D.files[r[R.file]]);
     let out = `<div class="panel detail-head">

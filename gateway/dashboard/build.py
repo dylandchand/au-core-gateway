@@ -186,10 +186,12 @@ def select_detail(records: list[dict], always: set[str] = frozenset()) -> set[st
 
 
 def _not_filed(record: dict) -> int:
-    """Why a record links to no patient: -1 not a lab report, -2 nobody matches, -3 it names more
-    than one person, -4 it was not read that far."""
+    """Why a record links to no patient: -1 not a lab report, -2 nobody matches, -3 its identifiers
+    fit more than one patient, -4 it was not read that far, -5 the message names several patients."""
     if record["kind"] != "lab-report":
         return -1
+    if any(i["message_id"] == "ingest.several-patients" for i in record["issues"]):
+        return -5
     if any(i["message_id"] in REFUSED for i in record["issues"]):
         return -3
     return -2 if "linked_patient" in record else -4       # matching was tried, or never reached
