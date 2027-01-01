@@ -55,9 +55,11 @@ examples in `.../package/example/`. Do not answer from memory.
   Medicare number that passes its check identifies anyone (Medicare with its IRN, 11 digits), and a
   Medicare number never overrules the lab's own MRN (newborns share their mother's); alone, it links
   only when given name and birth date match and nobody else registered fits them, else it is not
-  filed. Registrations are never merged: two are one patient only on positive evidence
-  (`_relation`), and then the one that agrees best with the report stands, then the latest; one
-  with an error never replaces one without. Never move a report on a shared identifier alone: most
+  filed. Registrations are never merged: `_relation` says whether two that share an IHI or MRN are
+  one patient (then the one that agrees best with the report stands, then the latest; one with an
+  error never replaces one without), two people, or unsure: a corrected first name or birth date
+  must not make later reports a tie, so unsure files to the best or latest, with a warning when the
+  report cannot say which. Never move a report on a shared identifier alone: most
   cases in `tests/unit/test_linking.py` once reached the wrong person.
   Every result becomes an Observation; results with an ingest error are not converted. Small runs
   validate every Observation; large runs validate every result shape plus a deterministic sample

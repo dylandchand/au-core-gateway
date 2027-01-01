@@ -655,7 +655,7 @@ __SITE_FOOTER__
       let why = "The gateway did not build a record from this message.";
       const has = (id) => rec.issues.some((i) => i.message_id === id);
       if (has("ingest.several-patients")) why = "This message names more than one patient, so nothing in it was translated. Results are never filed against a guess.";
-      else if (has("link.conflicting-identifiers")) why = "This report's identifiers belong to different people, so its results were not filed under anyone.";
+      else if (has("link.conflicting-identifiers")) why = "This report's identifiers fit more than one patient, so its results were not filed under anyone.";
       else if (rec.kind === "lab-report" && rec.linked_patient === null) why = "This lab report was not matched to a registered patient, so its results were not translated. Results are never filed against a guess.";
       else if (rec.issues.some((i) => i.category === "error" && i.stage === "ingest")) why = "The message has a format problem the gateway won't guess its way around, so no record was built. See the problems below.";
       $("json").innerHTML = `<div class="empty-pane">${esc(why)}</div>`;

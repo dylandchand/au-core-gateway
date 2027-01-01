@@ -1213,7 +1213,7 @@ __SITE_FOOTER__
     if (r[R.kind] === "L") {
       if (r[R.link] === -3) return `This lab report's identifiers fit more than one patient, so nothing in it (${plural(r[R.res], "test result")}) was filed. Any of them could be the mistake, so the gateway refuses to choose; the problem below shows where.`;
       if (r[R.link] === -4) return "The gateway could not read this lab report, so nothing in it was filed. The problem below says why.";
-      if (r[R.link] < 0) return `No registered patient matches this lab report, so its ${plural(r[R.res], "test result")} could not be filed. The gateway flags it instead of guessing who it belongs to.`;
+      if (r[R.link] < 0) return `No registered patient matches this lab report for certain, so its ${plural(r[R.res], "test result")} could not be filed. The gateway flags it instead of guessing who it belongs to.`;
       const by = d && d.linked_by ? ` using their ${LINK_NAME[d.linked_by] || d.linked_by}` : "";
       const notBuilt = r[R.res] - r[R.obs];
       let t = `This lab report was matched to a registered patient${by}. ${fmt(r[R.obs])} of its ${plural(r[R.res], "test result")} were translated`;

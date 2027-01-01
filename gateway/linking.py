@@ -3,15 +3,18 @@
 Filing a result under the wrong person is the worst thing this gateway could do, so the rule is:
 take the patient who fits the report's identifiers best, and refuse when two people fit.
 
-  1. Every registration stands as it was sent: nothing is merged. Two registrations are taken as
-     one patient only on positive evidence (_relation), never because nothing speaks against it.
+  1. Every registration stands as it was sent: nothing is merged. Two that share an IHI or MRN are
+     one patient, two people, or it is unsure (_relation): a first name or birth date may have been
+     corrected, or the number typed onto a relative.
   2. A report is matched on IHI, then MRN, then Medicare number. The registration that matches on
      most, strongest first, wins. If that patient was registered more than once, the one that
      agrees best with the report stands for them, then the latest; one with an error of its own
      never replaces one without.
   3. If two people fit equally well, the report's own name and birth date may settle it. If they
      do not, or an identifier names somebody else, the report is filed under nobody
-     (link.conflicting-identifiers).
+     (link.conflicting-identifiers). So is one matched on an IHI that two different people are
+     registered with: one of those registrations is wrong, and a person must settle it. If it is unsure that they are two, it goes to the one that
+     agrees best, or to the latest with a warning.
 
 What counts as an identifier: an IHI or Medicare number that passes its own check, and an MRN with
 its issuer. A mistyped number, a placeholder (all zeros) or HL7's null ("") says nothing about who.
@@ -51,6 +54,7 @@ class Registration:
     n: int                 # when it was read
     deleted: set[Key] = field(default_factory=set)       # slots it explicitly empties ("")
     doubtful: set[Key] = field(default_factory=set)      # keys a later registration changed
+    former: set[Key] = field(default_factory=set)        # an IHI a later registration corrected or deleted
 
     @property
     def record_id(self) -> str:
@@ -125,30 +129,52 @@ def _clash(a: Details, b: Details) -> set[str]:
     return {d for d in a if a[d] and b[d] and a[d] != b[d]}
 
 
+WHO = ("family", "given", "birth date")
+
+
+def _who(a: Details, b: Details) -> tuple[int, int]:
+    """How many of family name, given name and birth date agree, and how many clash. Names entered
+    the wrong way round agree."""
+    agree = clash = 0
+    for d in WHO:
+        if a[d] and b[d]:
+            if a[d] == b[d]:
+                agree += 1
+            else:
+                clash += 1
+    if clash >= 2 and a["family"] and a["given"] and (a["family"], a["given"]) == (b["given"], b["family"]):
+        return agree + 2, clash - 2
+    return agree, clash
+
+
+def _points_to(a: Details, b: Details) -> bool:
+    """At least two of the three agree: enough to choose between people who share a number."""
+    return _who(a, b)[0] >= 2
+
+
+def _score(a: Details, b: Details) -> int:
+    return len(_agree(a, b)) - len(_clash(a, b))
+
+
 def _confirms(a: Details, b: Details) -> bool:
     """The given name and birth date are in both, and the same: enough to say who in a family."""
     return {"given", "birth date"} <= _agree(a, b)
-
-
-def _fits(a: Details, b: Details) -> bool:
-    """Nothing differs, and the given name and at least one more detail are the same."""
-    same = _agree(a, b)
-    return not _clash(a, b) and "given" in same and len(same) >= 2
 
 
 def _relation(a: Registration, b: Registration) -> str:
     """Are two registrations of one patient? A shared Medicare number never says so (a mother and
     her newborns share it), and a single shared IHI or MRN may have been typed onto the wrong
     person, so the details must speak for it."""
-    shared = {k[0] for k in _strong(a.keys & b.keys)}
-    if not shared:
+    if a.keys.isdisjoint(b.keys):
         return DIFFERENT
-    agree, clash = _agree(a.details, b.details), _clash(a.details, b.details)
-    if len(shared) == 2 or (_confirms(a.details, b.details) and "sex" not in clash) \
-            or (not clash and {"family", "given"} <= agree):
-        return SAME                          # also when a name was corrected, or a surname changed
-    if {"given", "birth date"} <= clash or (len(clash) >= 2 and not agree & {"given", "birth date"}):
+    agree, clash = _who(a.details, b.details)
+    shared = {k[0] for k in a.keys & b.keys if k[0] != "medicare"}
+    if len(shared) != 1:
+        return SAME if shared else DIFFERENT
+    if clash >= 2:
         return DIFFERENT
+    if agree >= 2 and (not clash or _confirms(a.details, b.details)):
+        return SAME                          # also when a surname changed
     return UNSURE
 
 
@@ -174,10 +200,12 @@ def _supersede(old: Registration, new: Registration, registered: dict[Key, list[
     """A later registration of the same patient that changes or deletes an identifier. A person has
     one IHI, so the old one names them no more. An old MRN may be a second number of theirs or a
     mistake, and when it is unsure who the later registration is, so may the IHI: in doubt."""
-    relation = _relation(old, new)
-    for k in [k for k in _strong(old.keys - new.keys) if _slot(k) in _slots(new.keys) | new.deleted]:
+    changed = [k for k in _strong(old.keys - new.keys) if _slot(k) in _slots(new.keys) | new.deleted]
+    relation = _relation(old, new) if changed else DIFFERENT
+    for k in changed:
         if k[0] == "ihi" and relation == SAME:
             old.keys.discard(k)
+            old.former.add(k)
             registered[k].remove(old)
         elif relation == SAME or (relation == UNSURE and k[0] == "ihi"):
             old.doubtful.add(k)
@@ -207,23 +235,51 @@ def _candidates(given: dict, details: Details, registered: dict[Key, list[Regist
     # Only weak evidence: the details must confirm it, on this registration or a later one of theirs.
     found = {}
     for r in matched:
-        confirmed = _confirms if not _strong(keys & r.keys) else _fits
+        card_only = not _strong(keys & r.keys)
         for who in [r] + _related(r, registered, SAME, UNSURE):
-            if confirmed(details, who.details) and not _differ(keys, who.keys, "mrn"):
-                found[who] = None
-                if confirmed is _confirms:   # a card is not enough if anyone else fits the name and birth date
-                    found |= {o: None for o in matched + registered[_name(who.details)] if not _clash(details, o.details)}
+            if not card_only and _points_to(details, who.details):
+                found[r] = None              # an old number, but theirs
+                break
+            if card_only and _confirms(details, who.details) and not _differ(keys, who.keys, "mrn"):
+                # Not enough if anyone else registered fits the name and birth date.
+                found |= {who: None} | {o: None for o in matched + registered[_name(who.details)]
+                                        if not _clash(details, o.details)}
                 break
     return list(found)
 
 
-def _settle(tied: list[Registration], given: dict, details: Details) -> list[Registration]:
-    """Several registrations share the identifier that matched: those the rest of the report points to."""
+def _settle(tied: list[Registration], given: dict, details: Details) -> tuple[Registration, str] | None:
+    """Several registrations share the number that matched and are not surely one patient. The one
+    the rest of the report points to, and why a person should look ("" if it is clear); None when
+    two people fit."""
     card = {k for k in given if k[0] == "medicare"}
-    on_card = [r for r in tied if card & r.keys]
-    others_out = bool(on_card) and all(_differ(card, r.keys, "medicare") for r in tied if r not in on_card)
-    return [r for r in tied if not _clash(details, r.details) and (r in on_card or not (on_card and _differ(card, r.keys, "medicare")))
-            and (_fits(details, r.details) or (r in on_card and others_out))]
+
+    def rank(r: Registration) -> tuple:
+        return (_score(details, r.details), bool(card & r.keys) - _differ(card, r.keys, "medicare"), r.sound, r.n)
+    best = max(tied, key=rank)
+    if any(_relation(best, r) == DIFFERENT for r in tied if r is not best):
+        on_card = [r for r in tied if card & r.keys]
+        if on_card and not any(details[d] for d in WHO) \
+                and all(_differ(card, r.keys, "medicare") for r in tied if r not in on_card):
+            tied = on_card                   # no name or birth date, but each has a card of their own
+        else:
+            tied = [r for r in tied if _points_to(details, r.details)]
+        if not tied:
+            return None
+        best = max(tied, key=rank)
+        if any(_relation(best, r) == DIFFERENT for r in tied if r is not best):
+            return None
+    for r in tied:
+        if _relation(best, r) == UNSURE and r is not best:
+            if card & r.keys and not card & best.keys and not _confirms(details, best.details):
+                return None                  # the name says one, the Medicare number the other
+            if _score(details, r.details) == _score(details, best.details):
+                if _differ(best.keys, r.keys, "ihi") or _differ(best.keys, r.keys, "mrn"):
+                    return None
+                what = " and ".join(sorted(d for d in _clash(best.details, r.details))) or "details"
+                return best, f"is registered twice with a different {what} ({r.record_id} and {best.record_id}), and " \
+                             f"the report does not say which is right; filed under {best.record_id}"
+    return best, ""
 
 
 def link(entry: dict, report: LabReport, registered: dict[Key, list[Registration]],
@@ -259,18 +315,19 @@ def link(entry: dict, report: LabReport, registered: dict[Key, list[Registration
     person = patient_of(best)
     # The identifier that matched: on one of them or, for a Medicare number, on an earlier registration.
     used = next((i for k, i in given.items() if k in best.keys), None) or next(i for k, i in given.items() if registered.get(k))
-    if any(r not in person for r in found):  # two people fit equally well
+    look = ""
+    if any(r not in person for r in found):  # more than one may fit
         rival = next(r for r in found if r not in person)
-        # An IHI that two plainly different people hold proves nothing; that is for a person to settle.
-        settled = [] if used.kind == "medicare" or (used.kind == "ihi" and _relation(best, rival) == DIFFERENT) \
-            else _settle(found, given, details)
-        if settled:
-            best = max(settled, key=lambda r: (r.sound, r.n))
-            person = patient_of(best)
-        if not settled or any(r not in person for r in settled):
-            return refuse(f"the {used.kind.upper()} fits two different patients ({rival.record_id} and "
-                          f"{best.record_id}), and nothing else in the report says which; not filed under either",
+        two = f"the {used.kind.upper()} fits two different patients ({rival.record_id} and {best.record_id})"
+        if used.kind == "ihi" and any(_relation(best, r) == DIFFERENT for r in found if r is not best):
+            return refuse(f"{two}; an IHI belongs to one person, so one registration is wrong; not filed under either",
                           used.value.source)
+        settled = None if used.kind == "medicare" else _settle(found, given, details)
+        if settled is None:
+            return refuse(f"{two}, and the rest of the report does not settle which; not filed under either",
+                          used.value.source)
+        best, look = settled
+        person = patient_of(best)
 
     # One patient can be registered at two labs with nothing in common but their details. A report
     # that quotes both numbers, with those same details, says they are one.
@@ -289,11 +346,28 @@ def link(entry: dict, report: LabReport, registered: dict[Key, list[Registration
         return refuse(f"the {used.kind.upper()} matches {best.record_id}, but the {ident.kind.upper()} "
                       f"{ident.value.value!r} {why}; not filed under either", ident.value.source)
 
-    best = max(person, key=lambda r: (r.sound, len(_agree(details, r.details)) - len(_clash(details, r.details)),
-                                      len(r.keys & set(given)), r.n))
+    if not look:                             # the registration that stands for them
+        best = _stands_for(person, found, given, details)
+    else:
+        flag("warning", "link.demographic-mismatch", f"the {used.kind.upper()} {look}", used.value.source)
     entry["linked_patient"], entry["linked_by"] = best.record_id, used.kind
     _compare(report, best, known, registered, sent, used, sex_map or {}, flag)
     return best.patient
+
+
+def _stands_for(person: list[Registration], found: list[Registration], given: dict, details: Details) -> Registration:
+    """Which of a patient's registrations the report is filed under: never one with another IHI, and
+    one that matched on less only if it agrees better on who the patient is."""
+    def rank(r: Registration) -> tuple:
+        return (r.sound, _score(details, r.details), len(r.keys & set(given)), r.n)
+    own = [r for r in person if not _differ(set(given), r.keys | r.former, "ihi")] or person
+    exact = [r for r in own if r in found]
+    if not exact:
+        return max(own, key=rank)
+    best = max(exact, key=rank)
+    better = [r for r in own if r not in exact and (r.sound or not best.sound)
+              and _who(details, r.details)[0] > _who(details, best.details)[0]]
+    return max(better, key=rank) if better else best
 
 
 def _why_not(sent: list, given: dict, registered: dict[Key, list[Registration]]) -> str:

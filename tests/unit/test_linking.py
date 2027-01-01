@@ -368,3 +368,73 @@ def test_one_patient_at_two_labs_links_when_the_report_quotes_both_numbers():
     # but not when the details are somebody else's, or the report gives none
     for report, other in ((both, there.replace("JANE", "TOM")), (both.replace("CITIZEN^JANE^^^^^L||19800215|F", "|||"), there)):
         assert link_to(report, here, other)["linked_patient"] is None
+
+
+# A correction must not turn a patient into two: each of these was refused when it should be filed.
+
+def registered_twice(ids: str, before: str, after: str, report: str) -> dict:
+    return link_to(*(f"PID|1||{ids}||{who}" for who in (report, before, after)))
+
+
+def test_a_second_registration_does_not_make_ordinary_reports_a_tie():
+    jane, one_name, newborn = ("CITIZEN^JANE^^^^^L||19800215|F", "SUKARNO^^^^^^L||19700101|M", "CITIZEN^^^^^^L||20261010|F")
+    for ids in (MRN, IHI):
+        for before, after, report in (
+                (one_name, one_name, one_name), (newborn, newborn, newborn),          # no first name
+                (jane.replace("|F", "|M"), jane, jane.replace("|F", "|")),             # sex corrected
+                (jane.replace("|F", "|M"), jane, jane.replace("|F", "|U")),
+                (jane.replace("JANE", ""), jane, jane.replace("JANE", "")),            # first name added
+                (jane.replace("CITIZEN", "SMITH"), jane, jane)):                       # surname changed
+            entry = registered_twice(ids, before, after, report)
+            assert (entry["linked_patient"], codes(entry)) == ("adt-A2", [])
+
+
+def test_after_a_correction_a_detail_that_differs_is_still_only_a_warning():
+    jane = "CITIZEN^JANE^^^^^L||19800215|F"
+    before = jane.replace("19800215", "19810215")
+    for report, field in ((jane.replace("JANE", "JAN"), "PID-5[1].2"), (jane.replace("CITIZEN", "SMITH"), "PID-5[1].1")):
+        entry = registered_twice(MRN, before, jane, report)
+        assert (entry["linked_patient"], codes(entry)) == ("adt-A2", [("warning", "link.demographic-mismatch", field)])
+
+
+def test_a_report_that_cannot_say_which_registration_is_right_is_filed_with_a_warning():
+    jane = "CITIZEN^JANE^^^^^L||19800215|F"
+    for before, report in ((jane.replace("19800215", "19810215"), jane.replace("19800215", "")),
+                           (jane.replace("JANE", "JAYNE"), jane.replace("JANE", ""))):
+        entry = registered_twice(MRN, before, jane, report)
+        assert (entry["linked_patient"], codes(entry)) == ("adt-A2", [("warning", "link.demographic-mismatch", "PID-3[1]")])
+        assert "registered twice" in entry["issues"][0]["message"]
+    # two IHIs: two people share the record number, not one who was corrected
+    a, b = (f"PID|1||{ihi}~{MRN}||SMITH^JOHN^^^^^L||{born}|M" for ihi, born in ((IHI, "19500101"), (OTHER_IHI, "19800101")))
+    entry = link_to(f"PID|1||{MRN}||SMITH^JOHN^^^^^L|||M", a, b)
+    assert entry["linked_patient"] is None and codes(entry) == [("error", "link.conflicting-identifiers", "PID-3[1]")]
+
+
+def test_the_medicare_number_of_one_and_the_name_of_the_other_are_refused():
+    father, son = f"PID|1||{MRN}||SMITH^JOHN^^^^^L||19500101|M", f"PID|1||{CARD}~{MRN}||SMITH^^^^^^L||19800101|M"
+    entry = link_to(f"PID|1||{CARD}~{MRN}||SMITH^JOHN^^^^^L|||M", father, son)
+    assert entry["linked_patient"] is None and codes(entry) == [("error", "link.conflicting-identifiers", "PID-3[2]")]
+
+
+def test_the_registration_with_the_ihi_stands_for_the_patient():
+    there, here = f"PID|1||{OTHER_IHI}~B1^^^DEMOLAB2^MR||{TWIN}", f"PID|1||{CARD}~{MRN}||{TWIN}"
+    for order, n in (((there, here), 1), ((here, there), 2)):
+        entry = link_to(f"PID|1||{OTHER_IHI}~{MRN}||{TWIN}", *order)
+        assert (entry["linked_patient"], entry["linked_by"]) == (f"adt-A{n}", "ihi")
+
+
+def test_an_old_record_number_still_links_when_the_details_agree():
+    old, new = PID_JANE, PID_JANE.replace("DL1", "DL2").replace("CITIZEN", "SMITH")
+    entry = link_to(new.replace(f"{IHI}~{CARD}~DL2", "DL1"), old, new)
+    assert (entry["linked_patient"], entry["linked_by"], codes(entry)) == ("adt-A2", "mrn", [])
+
+
+def test_a_registration_with_another_ihi_never_stands_in_for_an_exact_match():
+    # Two people of one name and birth date; Jane's record number was typed onto the first of them.
+    namesake, jane = PID_JANE.replace(IHI, OTHER_IHI), f"PID|1||{IHI}~{MRN}||CITIZEN^JANE^^^^^L||19800215|F"
+    people = [registered(namesake), registered(jane)]
+    people[0][0]["record_id"], people[1][0]["record_id"] = "adt-A1", "adt-A2"
+    people[1][0]["issues"] = [{"category": "error"}]                     # hers has an error; theirs has none
+    entry, report = lab(f"PID|1||{IHI}~{MRN}||||||")
+    _link(people, [(entry, report)])
+    assert (entry["linked_patient"], codes(entry)) == ("adt-A2", [])

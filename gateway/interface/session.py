@@ -19,8 +19,9 @@ afresh: filed, or refused if their identifiers turn out to name two people ("fil
 A release sends no second ACK: the sender was already answered. The queue is capped (MAX_HELD);
 a report that would overflow it is not held, its ACK says so, and it is not remembered as seen:
 the sender still has it, and sending it again must process it, not be waved off as a duplicate.
-The same goes for a report refused because its identifiers name two people: nothing of it was kept,
-and once a registration is corrected, the same message again must be checked afresh.
+The same goes for a report refused because its identifiers name two people: once a registration is
+corrected, the same message again must be checked afresh. One that was held first is also kept
+aside (refused, the newest MAX_HELD), and filed if a corrected registration settles it.
 
 Senders resend: when an ACK is lost on the way back, the same message arrives again. A message
 is known by its sender (MSH-3, MSH-4) and control ID (MSH-10). The same message again, byte for
@@ -30,7 +31,8 @@ at MSH-10), because the sender has a numbering fault. Up to MAX_SEEN messages ar
 
 Used by the local MLLP listener (gateway/interface/mllp.py) and, in the browser, by the
 Interface Monitor page. Nothing here opens a connection. With a state file, what the session
-remembers (registrations, held reports, the message count) survives a restart of the listener.
+remembers (registrations, held and refused reports, the messages answered and their count)
+survives a restart of the listener.
 """
 
 from __future__ import annotations
@@ -142,13 +144,14 @@ class Session:
         key = _sender_key(msg)
         digest = hashlib.sha256(text.strip("\r\n").encode("utf-8")).hexdigest()
         before = self.seen.get(key) if key else None
-        if before and before["digest"] == digest:
+        same = before if before and before["digest"] == digest else self.seen.get(f"{key}#{digest}") if key else None
+        if same:
             # A resend: answer as before, process nothing twice.
-            words = f"Duplicate of message {before['n']}; not processed again"
-            a = acks.build(before["code"], words, ack_id, when, msg)
+            words = f"Duplicate of message {same['n']}; not processed again"
+            a = acks.build(same["code"], words, ack_id, when, msg)
             self._save()
-            out = self._receipt(n, when, msg, before["kind"], a, [], lines, None)
-            return out | {"held": False, "released": [], "held_count": len(self.held), "duplicate_of": before["n"]}
+            out = self._receipt(n, when, msg, same["kind"], a, [], lines, None)
+            return out | {"held": False, "released": [], "held_count": len(self.held), "duplicate_of": same["n"]}
 
         record = self._check(text, name)
         if record and before:              # same control ID, different message: a numbering fault
@@ -223,12 +226,12 @@ class Session:
         that now match a patient, filed or refused (link.conflicting-identifiers). One refused
         before is released again only if it is now filed. Each keeps its own message number, so its
         record id is the one it had when it arrived."""
-        released, still, refused = [], [], []
+        released, still, refused, again = [], [], [], []
         for h, before in [(h, False) for h in self.held] + [(h, True) for h in self.refused]:
             record = self._check(h["text"], h["name"]) if ids & _ids(h["text"]) else None
             filed = bool(record and record.get("linked_patient"))
             if before and not filed:
-                refused.append(h)
+                again.append(h)
             elif record and not any(i["message_id"] == ORPHAN for i in record["issues"]):
                 code, words = self._verdict(record)
                 released.append({
@@ -244,12 +247,12 @@ class Session:
                 if not filed:                  # refused: checked afresh if it is sent again
                     refused.append(h)
                     self.seen.pop(key, None)
-                elif key and key not in self.seen:       # filed after being refused: a resend is a duplicate
-                    self.seen[key] = {"n": h["n"], "code": code, "kind": record["kind"],
-                                      "digest": hashlib.sha256(h["text"].encode("utf-8")).hexdigest()}
+                elif key:                      # a resend is a duplicate, even if its control ID was reused since
+                    digest = hashlib.sha256(h["text"].encode("utf-8")).hexdigest()
+                    self.seen[f"{key}#{digest}"] = {"n": h["n"], "code": code, "kind": record["kind"], "digest": digest}
             else:
                 still.append(h)
-        self.held, self.refused = still, refused[-MAX_HELD:]
+        self.held, self.refused = still, (again + refused)[-MAX_HELD:]       # oldest first
         return released
 
     @staticmethod

@@ -169,8 +169,10 @@ highlighted in the message: red for an error, amber for a warning, the same on e
 - **Held, then filed.** A lab report whose patient is not registered yet is answered `AE` (as
   always) and held, as interface engines do. When a registration arrives, the held reports that
   share an identifier with it are checked again and filed; the page lists what is waiting and logs
-  each filing. A filing sends no second ACK. The queue is capped at 500; an ACK says when a
-  report could not be held, and sending it again processes it.
+  each filing. A filing sends no second ACK. If the registration shows that the report's numbers
+  name two people, it is refused instead, but kept, and filed if a corrected registration settles
+  it. The queue is capped at 500; an ACK says when a report could not be held, and sending it
+  again processes it.
 - **Resends are recognised.** A message is known by its sender (`MSH-3`, `MSH-4`) and control ID
   (`MSH-10`). The same message again is answered with the original's code and processed once; a
   different message reusing a control ID is processed with a warning at `MSH-10`.
@@ -190,8 +192,8 @@ highlighted in the message: red for an error, amber for a warning, the same on e
 - **A real listener, on your own computer only.** `python -m gateway listen` receives HL7 v2 over
   MLLP on `127.0.0.1:2575` (2575 is IANA's registered port for HL7) and prints a line per
   message; `python -m gateway send fixtures/golden` sends files to it, one message at a time, and
-  prints each `MSA` segment. With `--state out/interface-state.json` the registrations and held
-  reports it remembers survive a restart. It is for synthetic data only and is never pointed at a
+  prints each `MSA` segment. With `--state out/interface-state.json` the registrations and the
+  held or refused reports it remembers survive a restart. It is for synthetic data only and is never pointed at a
   real system.
 - `python -m gateway monitor --feed data/synthea-1000-faulted` builds the page into `out/monitor/`
   (without `--feed`, the feed is the built-in examples).
@@ -373,7 +375,8 @@ the same inputs, matched on record, issue and HL7 field, and exits 1 if anything
   who matches on the strongest, then on the most, gets the report. If an identifier belongs to
   somebody else, the valid IHI is not the one the patient is registered with, or two patients fit
   equally well and the report's own name and birth date do not settle it, it is filed under nobody
-  (`link.conflicting-identifiers`). A different name, birth date, sex or MRN from the same lab is a
+  (`link.conflicting-identifiers`). So is a report matched on an IHI that two different people are
+  registered with: one registration is wrong, and a person must settle it. A different name, birth date, sex or MRN from the same lab is a
   warning, and so is a relative's Medicare number beside a stronger match.
 - **A Medicare number is weak evidence.** It counts only with its individual reference number (the
   11th digit), because a family can share a card, and it never overrules the lab's own MRN: a
@@ -381,10 +384,13 @@ the same inputs, matched on record, issue and HL7 field, and exits 1 if anything
   given name and birth date match too, and nobody else registered fits them (newborn twins are
   often both "Baby"). Blank, placeholder and mistyped numbers identify nobody.
 - **Two registrations are one patient only on evidence.** Registrations are never merged. Two count
-  as one patient when they share the IHI and the MRN, or one of them and the same name or birth
-  date; then the one that agrees best with the report stands, and after that the latest. An IHI
-  that was later corrected or deleted names nobody. A registration with an error never replaces one
-  without.
+  as one patient when they share the IHI and the MRN, or one of them and at least two of family
+  name, first name and birth date with nothing else different but a surname. Then the one that
+  agrees best with the report stands, and after that the latest; one with an error never replaces
+  one without. If only the first name or the birth date differs, it may be a correction or a
+  relative: the report's own details decide, and if they cannot, the result goes to the latest
+  with a warning. If two or more differ, they are two people. An IHI that was later corrected or
+  deleted names nobody.
 - **One patient per message.** HL7 lets one lab message report on several patients. The gateway does
   not split them: it converts nothing and says so.
 - **An MRN matches only within the organisation that issued it.** IHI and Medicare numbers are

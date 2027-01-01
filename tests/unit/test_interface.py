@@ -282,3 +282,29 @@ def test_a_correction_that_repeats_only_one_identifier_still_releases(tmp_path):
     assert s.receive(first(LAB).replace(lab_ids, card))["held"]
     [filed] = s.receive(first(REG).replace(ids, mrn).replace("|GOLD0001|", "|GOLD0001B|"))["released"]
     assert filed["filed"]
+
+
+def test_the_newest_refused_reports_are_kept_when_there_are_too_many(tmp_path, monkeypatch):
+    lab, reg = first(LAB), first(REG)
+    right, wrong = (m.split("PID|1||")[1].split("^")[0] for m in (reg, first(REG, 1)))
+    control = parse_text(lab)[0].control_id
+    monkeypatch.setattr(sessions, "MAX_HELD", 2)
+    s = session(tmp_path)
+    for batch, reg_id in (("A", "|GOLD0001|"), ("B", "|GOLD0001B|")):
+        for n in (1, 2):
+            assert s.receive(lab.replace(f"|{control}|", f"|{batch}{n}|"))["held" if batch == "A" else "code"]
+        s.receive(reg.replace(right, wrong).replace("|GOLD0001|", reg_id))
+    assert len(s.refused) == 2
+    s.refused.append(s.refused[0] | {"text": lab.replace(f"|{control}|", "|B3|").strip("\r\n"), "control_id": "B3"})
+    filed = s.receive(reg.replace("|GOLD0001|", "|GOLD0001C|"))["released"]
+    assert [r["control_id"] for r in filed] == ["A1", "A2", "B3"] and not s.refused
+
+
+def test_a_filed_report_is_a_duplicate_even_if_its_control_id_was_reused(tmp_path):
+    lab, control = first(LAB), parse_text(first(LAB))[0].control_id
+    s = session(tmp_path)
+    assert s.receive(lab)["held"]
+    other = first(LAB, 1)
+    s.receive(other.replace(f"|{parse_text(other)[0].control_id}|", f"|{control}|"))       # a different message, same ID
+    assert [r["filed"] for r in s.receive(first(REG))["released"]] == [True]
+    assert s.receive(lab)["duplicate_of"] == 1
