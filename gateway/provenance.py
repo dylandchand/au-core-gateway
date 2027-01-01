@@ -42,11 +42,10 @@ def describe(inputs: list[Path]) -> list[dict]:
     for raw in inputs:
         path = Path(raw)
         folder = path if path.is_dir() else path.parent
-        shown = path.as_posix()
         try:
             shown = path.resolve().relative_to(ROOT).as_posix()
         except ValueError:
-            pass
+            shown = path.name        # outside the project: a published page never shows a computer's folders
         manifest = folder / MANIFEST
         if manifest.is_file():
             entry = json.loads(manifest.read_text(encoding="utf-8")) | {"path": shown}
@@ -175,6 +174,7 @@ CSS = """
 .prov-head { display: grid; gap: 8px; max-width: 80ch; }
 .prov-head h2 { font-size: 1.125rem; }
 .prov-head a { color: inherit; }
+.prov-head code { overflow-wrap: anywhere; }
 .prov-table { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r-lg); }
 .prov table { width: 100%; border-collapse: collapse; min-width: 560px; }
 .prov th, .prov td { text-align: left; vertical-align: top; padding: 10px 14px; border-top: 1px solid var(--line); line-height: 1.5; }

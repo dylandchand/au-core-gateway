@@ -130,7 +130,7 @@ def test_a_report_before_its_registration_is_held_then_filed(tmp_path):
     reg = s.receive(first(REG))                          # its patient arrives
     assert reg["code"] == acks.ACCEPT and reg["held_count"] == 0
     [filed] = reg["released"]
-    assert filed["n"] == early["n"] and filed["code"] == acks.ACCEPT and filed["linked_patient"]
+    assert filed["n"] == early["n"] and filed["code"] == acks.ACCEPT and filed["linked_patient"] and filed["filed"]
     assert filed["held_since"] and filed["released"] and filed["record_id"] == early["record_id"]
 
 
@@ -139,6 +139,15 @@ def test_a_released_report_is_checked_afresh_and_keeps_its_other_errors(tmp_path
     assert s.receive(first(NUMERIC))["held"]
     [filed] = s.receive(first(REG))["released"]
     assert filed["code"] == acks.ERROR and filed["text"] == "Numeric result is not a number at OBX(2)-5"
+
+
+def test_a_held_report_whose_identifiers_conflict_is_refused_not_called_filed(tmp_path):
+    s = session(tmp_path)
+    lab = Path("fixtures/faults/lab-ihi-of-another-person.hl7")      # GOLD0001's MRN, somebody else's IHI
+    assert s.receive(first(lab))["held"]
+    [out] = s.receive(first(REG))["released"]
+    assert out["code"] == acks.ERROR and out["text"] == "Identifiers name different patients at PID-3[1]"
+    assert out["filed"] is False and out["linked_patient"] is None and out["resources"] == 0 and not s.held
 
 
 def test_only_a_registration_that_shares_an_identifier_releases(tmp_path):
@@ -216,3 +225,22 @@ def test_what_was_seen_is_capped_and_survives_a_restart(tmp_path, monkeypatch):
     again = Session(tmp_path / "w2", clock=lambda: T0, state=state)
     assert again.receive(first(REG, 2))["duplicate_of"] == 3
     assert again.receive(first(REG, 0))["duplicate_of"] is None
+
+
+def test_a_report_refused_for_conflicting_identifiers_is_checked_again_when_resent(tmp_path):
+    lab, reg = first(LAB), first(REG)
+    right = reg.split("PID|1||")[1].split("^")[0]
+    wrong = first(REG, 1).split("PID|1||")[1].split("^")[0]                # somebody else's valid IHI
+    s = session(tmp_path)
+    s.receive(reg.replace(right, wrong))
+    refused = s.receive(lab)
+    assert refused["code"] == acks.ERROR and refused["text"].startswith("Identifiers name different patients")
+    assert s.receive(reg.replace("|GOLD0001|", "|GOLD0001B|"))["code"] == acks.ACCEPT    # corrected
+    again = s.receive(lab)                                                 # the same message, byte for byte
+    assert again["duplicate_of"] is None and again["code"] == acks.ACCEPT and again["linked_patient"]
+    # the same when it was held first and refused on release
+    s = session(tmp_path / "b")
+    assert s.receive(lab)["held"]
+    assert [r["filed"] for r in s.receive(reg.replace(right, wrong))["released"]] == [False]
+    s.receive(reg.replace("|GOLD0001|", "|GOLD0001B|"))
+    assert s.receive(lab)["code"] == acks.ACCEPT

@@ -210,7 +210,7 @@ def scenarios(feed_dir: Path | None = None, messages: list[dict] | None = None,
                      "two systems send at once. Uses a synthetic patient who is not in the feed.",
              "text": early[0], "then": early[1],
              "steps": ["The report gets AE (no registered patient) and is held, not thrown away.",
-                       "When the registration is accepted, the gateway retries the held report and files it.",
+                       "When the registration arrives, the gateway retries the held report and files it.",
                        ("Check the filed report: it is checked again on filing, so any other problem in it "
                         "still shows."),
                        ("If reports are often held, ask why registrations arrive late: the two systems may send "

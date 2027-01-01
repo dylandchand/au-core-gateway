@@ -114,7 +114,7 @@ python -m gateway listen --state out/interface-state.json   # waits on 127.0.0.1
 python -m gateway send fixtures/golden                      # sends files, prints each MSA line
 ```
 
-The state file is JSON: `registered` (accepted registrations), `held` (lab reports waiting for their
+The state file is JSON: `registered` (the registrations read), `held` (lab reports waiting for their
 patient, with `held_since`) and `seen` (the messages already answered, for spotting resends).
 
 ## Recording an incident

@@ -56,7 +56,30 @@ def test_a_registration_naming_two_patients_registers_neither(tmp_path):
     assert found(report["records"][0]) == [("ingest.several-patients", "PID(2)-3")] and not resources
 
 
+def test_a_patient_segment_repeated_word_for_word_is_one_patient(tmp_path):
+    seg = LABS[0].split("\r")
+    pid = next(s for s in seg if s.startswith("PID"))
+    again = pid.replace("PID|1|", "PID|2|")                      # as some senders do before each group
+    report, _ = run(tmp_path, {"a.hl7": REGS[0], "l.hl7": "\r".join([*seg, again, seg[-1]])})
+    rec = lab_record(report)
+    assert found(rec) == [] and rec["linked_patient"] and rec["observations"] == rec["result_count"] == LABS[0].count("OBX|") + 1
+
+
+def test_refused_and_unmatched_reports_are_counted_apart(tmp_path):
+    both = LABS[0] + "\r" + LABS[1].split("\r", 1)[1]
+    report, _ = run(tmp_path, {"a.hl7": REGS[1], "l.hl7": both, "m.hl7": LABS[0]})
+    got = report["summary"]["lab_reports"]
+    assert (got["total"], got["linked"], got["orphans"], got["refused"]) == (2, 0, 1, 1)
+
+
 # ---------------------------------------------------------------- content not carried over
+
+def test_a_unit_sent_only_by_name_is_reported(tmp_path):
+    named = LABS[0].replace("|%^^UCUM|", "|^percent|")
+    assert named != LABS[0]
+    report, _ = run(tmp_path, {"a.hl7": REGS[0], "l.hl7": named})
+    assert ("ingest.not-carried", "OBX(1)-6.2") in found(lab_record(report))
+
 
 def test_comments_ranges_and_flags_left_behind_are_reported(tmp_path):
     lab = LABS[0].replace("|%^^UCUM|||||F|", "|%^^UCUM|4.0-6.0|H|||F|", 1).replace(
@@ -67,7 +90,8 @@ def test_comments_ranges_and_flags_left_behind_are_reported(tmp_path):
     assert record["status"] == "pass" and record["observations"] == 2
 
 
-@pytest.mark.parametrize("unit, kept", [("ug/L", True), ("ratio", True), ("{nominal}", False), ("n/a", False), ("", False)])
+@pytest.mark.parametrize("unit, kept", [("ug/L", True), ("ratio", True), ("{titer}", True),
+                                        ("{nominal}", False), ("n/a", False), ("", False)])
 def test_a_text_results_unit_is_kept_beside_the_value_unless_it_says_there_is_none(tmp_path, unit, kept):
     lab = LABS[1].replace("Cloudy urine (finding)||", f"Cloudy urine (finding)|{unit}^^UCUM|")
     report, resources = run(tmp_path, {"a.hl7": REGS[1], "l.hl7": lab})
@@ -106,6 +130,15 @@ def test_a_patient_and_a_result_with_the_same_id_both_survive(tmp_path):
     report, resources = run(tmp_path, {"m.hl7": reg + "\n" + LABS[0].replace("|GOLDLAB0001|", "|X|")})
     assert sorted(r["resourceType"] for r in resources) == ["Observation", "Observation", "Patient"]
     assert sorted(r["id"] for r in resources) == ["m-X-1", "m-X-1", "m-X-2"]
+
+
+def test_ids_that_differ_only_in_case_keep_separate_files(tmp_path):
+    # Windows and macOS hold abc.json and ABC.json as one file.
+    def reg(n, cid):
+        return REGS[n].replace(f"|GOLD000{n + 1}|", f"|{cid}|")
+    report, resources = run(tmp_path, {"a.hl7": "\n".join([reg(0, "abc"), reg(1, "ABC")])})
+    files = [r["resource"] for r in report["records"]]
+    assert len({f.casefold() for f in files}) == 2 and sorted(r["id"] for r in resources) == ["a-ABC", "a-abc"]
 
 
 def test_same_named_files_keep_separate_records_and_the_run_can_be_saved(tmp_path):

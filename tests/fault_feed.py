@@ -26,8 +26,8 @@ def small_feed(dest: Path) -> Path:
     (dest / "adt").mkdir(parents=True)
     (dest / "oru").mkdir()
     (dest / "adt" / "adt-001.hl7").write_text(
-        "\n".join(fx.adt_a04(p, f"A{n:07d}") for n, p in enumerate(people, 1)) + "\n", newline="")
+        "\n".join(fx.adt_a04(p, f"A{n:07d}") for n, p in enumerate(people, 1)) + "\n", encoding="utf-8", newline="")
     (dest / "oru" / "oru-001.hl7").write_text(
         "\n".join(fx.oru_r01(people[n % 6], f"R{n:07d}", f"LR{n:08d}", [fx.HBA1C, fx.GLUCOSE])
-                  for n in range(1, 19)) + "\n", newline="")
+                  for n in range(1, 19)) + "\n", encoding="utf-8", newline="")
     return dest

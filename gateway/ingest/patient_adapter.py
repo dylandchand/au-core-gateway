@@ -66,6 +66,14 @@ def extract_identifiers(pid: Segment, rules: dict, file: str
     return found, _with_file(_ref(pid, f), file), issues
 
 
+def other_patients(msg: Message) -> list[tuple[int, Segment]]:
+    """The PID segments (2nd, 3rd...) that name someone other than the first. Some senders repeat
+    the same PID before each group of results; one that repeats it word for word (its set id,
+    PID-1, aside) is the same patient. Any difference at all could be another person."""
+    first, *rest = msg.all("PID")
+    return [(n, pid) for n, pid in enumerate(rest, start=2) if pid.raw_fields[2:] != first.raw_fields[2:]]
+
+
 def extract_patient(msg: Message, source: str, rules: dict) -> tuple[PatientRecord | None, list[IngestIssue]]:
     file = msg.file
     issues: list[IngestIssue] = []
@@ -74,11 +82,11 @@ def extract_patient(msg: Message, source: str, rules: dict) -> tuple[PatientReco
         issues.append(IngestIssue("error", "ingest.no-pid", "message has no PID segment",
                                   SourceRef(file, msg.msh.line, "PID")))
         return None, issues
-    others = msg.all("PID")[1:]
+    others = other_patients(msg)
     if others:
         issues.append(IngestIssue("error", "ingest.several-patients",
-                                  f"the message names {len(others) + 1} patients; none is registered rather than "
-                                  "only the first", SourceRef(file, others[0].line, "PID(2)-3")))
+                                  f"the message has {len(others) + 1} different patient (PID) segments; none is registered "
+                                  "rather than only the first", SourceRef(file, others[0][1].line, f"PID({others[0][0]})-3")))
         return None, issues
 
     r = rules["patient"]

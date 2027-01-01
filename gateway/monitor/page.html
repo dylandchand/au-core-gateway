@@ -436,7 +436,7 @@ __SITE_FOOTER__
     for (const f of r.released || []) {
       const h = st.held.find((x) => x.n === f.n);
       st.held = st.held.filter((x) => x.n !== f.n);
-      add({ ...f, ack: "", type: "ORU^R01" }, { tag: "filed", filed: true, heldFor: h ? st.clock - h.at : null, by: r.control_id });
+      add({ ...f, ack: "", type: "ORU^R01" }, { tag: f.filed ? "filed" : "refused", filed: true, refused: !f.filed, heldFor: h ? st.clock - h.at : null, by: r.control_id });
     }
     renderHeld();
   }
@@ -477,7 +477,7 @@ __SITE_FOOTER__
         <span class="t">${esc(x.time)}</span>
         <span class="what"><span>${esc(KIND[r.kind] || r.kind)}</span>${tag}</span>
         ${r.duplicate_of ? `<span class="why">Duplicate of ${esc(originalText(r.duplicate_of))}: not processed again</span>`
-          : x.filed ? `<span class="why">Filed${x.heldFor !== null ? ` after ${x.heldFor} s on hold` : ""}: ${esc(r.text)}</span>`
+          : x.filed ? `<span class="why">${x.refused ? "Refused" : "Filed"}${x.heldFor !== null ? ` after ${x.heldFor} s on hold` : ""}: ${esc(r.text)}</span>`
           : r.code === "AA" && !warned ? `<span class="why ok mono">${esc(r.control_id)}</span>` : `<span class="why">${esc(r.text)}</span>`}
         <span class="pill ${code}">${r.code ? esc(r.code) : "No ACK"}</span></button>`;
     }).join("");
@@ -557,7 +557,7 @@ __SITE_FOOTER__
   function select(x) {
     st.selected = x;
     const r = x.r;
-    $("d-title").textContent = r.kind === "dropped" ? "Incomplete message" : `${KIND[r.kind] || "Message"} ${r.control_id ? "· " + r.control_id : ""}${x.filed ? " · filed" : ""}`;
+    $("d-title").textContent = r.kind === "dropped" ? "Incomplete message" : `${KIND[r.kind] || "Message"} ${r.control_id ? "· " + r.control_id : ""}${x.refused ? " · refused" : x.filed ? " · filed" : ""}`;
     liveUi();
     const when = `<p class="muted" style="font-size:.8125rem">Received ${esc(x.time)}${x.tag ? " · " + esc(x.tag) : ""}${r.duplicate_of ? " · duplicate" : ""}</p>`;
     if (r.kind === "dropped") {
@@ -569,10 +569,10 @@ __SITE_FOOTER__
     const marks = problems.map((p) => ({ at: p.source_locator, sev: sevOf(p) }));
     $("d-body").innerHTML = `${when}
       ${x.planted ? `<p class="planted">${PLANTED}<span><b>Planted on purpose:</b> ${esc(x.planted)}.</span></p>` : ""}
-      ${x.filed ? `<p class="note-box">Held${x.heldFor !== null ? ` for ${x.heldFor} seconds` : ""}, until its patient's registration${x.by ? ` (${esc(x.by)})` : ""} was accepted. Filed now and checked again. No second acknowledgement is sent: the sender was answered when the report first arrived.</p>` : ""}
+      ${x.filed ? `<p class="note-box">Held${x.heldFor !== null ? ` for ${x.heldFor} seconds` : ""}, until its patient's registration${x.by ? ` (${esc(x.by)})` : ""} arrived. ${x.refused ? "Checked again, and filed under nobody: see the problem below." : "Filed now and checked again."} No second acknowledgement is sent: the sender was answered when the report first arrived.</p>` : ""}
       ${r.duplicate_of ? `<p class="note-box">The same message as ${esc(originalText(r.duplicate_of))}: same sender, same control ID (MSH-10), same content. The sender probably did not get the first acknowledgement and tried again. The gateway answers with the same code, so the sender stops retrying, and files nothing twice. (In its reply, “message ${esc(r.duplicate_of)}” is the gateway's own number for the first copy.)</p>` : ""}
       ${r.held ? `<p class="note-box">Held, not thrown away: if the patient's registration arrives, the gateway files this report by itself. It waits in “Waiting for their patient” above the log.</p>` : ""}
-      <div><h4>${x.filed ? "Outcome after filing" : "The gateway replied"}</h4>
+      <div><h4>${x.refused ? "Outcome after checking" : x.filed ? "Outcome after filing" : "The gateway replied"}</h4>
         <div class="reply"><span class="pill ${r.code}">${esc(r.code)} · ${esc(NAMES[r.code])}</span><span class="text">${esc(r.text)}</span></div></div>
       ${problems.length ? `<div><h4>What the gateway found</h4><ul class="probs">${problems.map((p) => `
         <li><span class="mark ${sevOf(p)}"></span><span>
@@ -704,7 +704,7 @@ __SITE_FOOTER__
       F.result[s.id] = r.duplicate_of
         ? { pill: r.code, short: "Duplicate", html: `<span class="pill ${r.code}">${esc(r.code)} · ${esc(NAMES[r.code])}</span>The resend was recognised as a duplicate of ${esc(originalText(r.duplicate_of))} and answered the same way; nothing was processed twice. ${seeIt}` }
         : filed
-        ? { pill: filed.code, short: "Filed", html: `<span class="pill AE">Held</span><span class="pill ${filed.code}">Filed · ${esc(filed.code)}</span>Its registration arrived and the held report was filed: ${esc(filed.text)}. ${seeIt}` }
+        ? { pill: filed.code, short: filed.filed ? "Filed" : "Refused", html: `<span class="pill AE">Held</span><span class="pill ${filed.code}">${filed.filed ? "Filed" : "Refused"} · ${esc(filed.code)}</span>Its registration arrived and the held report was ${filed.filed ? "filed" : "refused"}: ${esc(filed.text)}. ${seeIt}` }
         : { pill: r.code, short: r.code, html: `<span class="pill ${r.code}">${esc(r.code)} · ${esc(NAMES[r.code])}</span>The registration arrived (${esc(r.text)}), but nothing was waiting for it${first.held ? "" : ": the report had already been filed"}. Reset to try again. ${seeIt}` };
       faults();
     }, THEN_MS);

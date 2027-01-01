@@ -6,7 +6,7 @@ Dylan Chand · October 2026
 
 AU Core Gateway takes the HL7 v2 messages a pathology lab sends and turns them into Australia's national FHIR standard, AU Core 2.0.0. The official HL7 FHIR validator checks every record. The gateway files each result against the right patient and traces every problem back to the exact field in the lab's original message.
 
-On a reproducible population of 1,156 synthetic Queensland patients, every patient record and all 384,727 test results pass the official validator. Every lab report is linked to the right patient. To prove the checks work, a fault injector plants 250 realistic mistakes. The gateway finds all 250 at the exact field that was changed, with no false alarms on the 16,939 records left untouched.
+On a reproducible population of 1,156 synthetic Queensland patients, every patient record and all 384,727 test results pass the official validator. Every lab report is linked to the right patient. To prove the checks work, a fault injector plants 325 realistic mistakes. The gateway finds all 325 at the exact field that was changed, with no false alarms on the 16,864 records left untouched.
 
 It is released as [v1.1.0](https://github.com/dylandchand/au-core-gateway/releases/latest), with a [live dashboard](https://dylandchand.github.io/au-core-gateway/) written for non-technical readers.
 
@@ -66,7 +66,7 @@ Every rule below exists so that the gateway reports the truth about the data, in
 | Clinical content is never altered | No unit conversion, invented reference ranges or abnormal flags. Decimals keep the digits as received: `2.80` stays `2.80`. |
 | Rules translate only what the sender sent | A blank field gets no default country, name type or address type. An unknown status or coding system is flagged as `mapping.unmapped-code`, never guessed. |
 | Linking prefers the strongest identifier | IHI, then the lab's MRN, then Medicare. A report that matches nobody is an error, never attached to a best guess. A match with a different name, birth date or sex is a warning, because the identifier is still the stronger evidence. |
-| Identifiers that disagree file under nobody | If the IHI is one patient's and the MRN another's, either could be the mistake. A Medicare number counts only with its individual reference number, because a family can share a card. |
+| Identifiers that disagree file under nobody | If the IHI is one patient's and the MRN another's, either could be the mistake. The same goes when two patients fit equally well. A Medicare number is the weakest evidence: it counts only with its individual reference number, never overrules the lab's own MRN, and on its own needs the same given name and birth date, because a newborn is often registered under the mother's number. |
 | What is not carried over is said | A comment, reference range or abnormal flag has no place in the converted result yet, so each one the lab sends is reported. "Specimen haemolysed" must not vanish from a result that looks clean. |
 | An MRN matches only within its issuer | IHI and Medicare numbers are national. An MRN is unique only inside the organisation that issued it, so MRN 104522 at two labs can be two different people. |
 | Each sender's messages are read with that sender's rules | The gateway picks a rules file by the message's sending application and facility (MSH-3, MSH-4), as interface engines do. An unknown sender is reported, never read with another lab's conventions. |

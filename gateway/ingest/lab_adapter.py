@@ -20,7 +20,7 @@ from pathlib import Path
 from gateway.ingest.dates import hl7_date_to_iso, hl7_ts_to_iso
 from gateway.ingest.hl7v2 import Message, Segment
 from gateway.identifiers.loinc import loinc_problem
-from gateway.ingest.patient_adapter import extract_identifiers
+from gateway.ingest.patient_adapter import extract_identifiers, other_patients
 from gateway.model.canonical import IngestIssue, LabReport, LabResult, SourceRef, Traced
 
 NUMBER = re.compile(r"^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)$")      # ASCII digits: others are not valid JSON numbers
@@ -64,11 +64,12 @@ def extract_lab_report(msg: Message, rules: dict) -> tuple[LabReport | None, lis
         return None, issues
     # HL7 lets one ORU^R01 report on several patients. The gateway reads one patient per message:
     # taking the first PID would file everyone's results under that person, so none is converted.
-    others = msg.all("PID")[1:]
+    others = other_patients(msg)
     if others:
         issues.append(IngestIssue("error", "ingest.several-patients",
-                                  f"the message names {len(others) + 1} patients; no result is converted rather than "
-                                  "filing them all under the first", _seg_ref(others[0], 2, file, 3)))
+                                  f"the message has {len(others) + 1} different patient (PID) segments; no result is "
+                                  "converted rather than filing them all under the first",
+                                  _seg_ref(others[0][1], others[0][0], file, 3)))
         return None, issues
 
     control_id = msg.control_id or f"line{msg.msh.line}"
@@ -101,6 +102,11 @@ def extract_lab_report(msg: Message, rules: dict) -> tuple[LabReport | None, lis
         def traced(key: str, component: int = 1) -> Traced:
             f = obx_fields[key]
             return Traced(obx.value(f, 1, component), _seg_ref(obx, n, file, f, component if component > 1 else None))
+
+        # A unit sent only as a name (OBX-6.2) is not read as the unit code, and a number without
+        # its unit must not pass unremarked.
+        if not traced("units", 1).value and traced("units", 2).value:
+            issues.append(_not_carried("the unit", traced("units", 2).value, traced("units", 2).source))
 
         value_type = traced("value_type")
         value = traced("value")

@@ -8,16 +8,19 @@ Inspector uses), with the official validator off: an interface acknowledges on t
 own checks; official validation is a separate step (see gateway/interface/ack.py).
 
 A registration is remembered even when it is answered AE: the patient exists, and a later
-registration for the same patient replaces it (gateway/pipeline.py, _index), so a corrected
+registration for the same patient replaces it (gateway/linking.py), so a corrected
 resend takes effect. One with an error never replaces one without.
 
 Out of order is normal: a lab report can arrive before its patient's registration. Such a report
 is answered AE (the gateway's link.orphan-result error, as always) and also held, as interface
 engines do; when a registration later arrives, every held report is tried again and those
-that now match a patient are filed ("released"), with the gateway's checks run on them afresh.
+that now match a patient are released from the queue, with the gateway's checks run on them
+afresh: filed, or refused if their identifiers turn out to name two people ("filed" is then false).
 A release sends no second ACK: the sender was already answered. The queue is capped (MAX_HELD);
 a report that would overflow it is not held, its ACK says so, and it is not remembered as seen:
 the sender still has it, and sending it again must process it, not be waved off as a duplicate.
+The same goes for a report refused because its identifiers name two people: nothing of it was kept,
+and once a registration is corrected, the same message again must be checked afresh.
 
 Senders resend: when an ACK is lost on the way back, the same message arrives again. A message
 is known by its sender (MSH-3, MSH-4) and control ID (MSH-10). The same message again, byte for
@@ -45,6 +48,7 @@ from gateway.interface import ack as acks
 
 REGISTRATIONS = "registered.hl7"
 ORPHAN = "link.orphan-result"
+CONFLICT = "link.conflicting-identifiers"
 MAX_HELD = 500
 MAX_SEEN = 20_000
 REUSED = {"message_id": "interface.reused-control-id", "category": "warning", "stage": "interface",
@@ -60,6 +64,11 @@ def _ids(text: str) -> set[str]:
     if pid is None:
         return set()
     return {pid.value(3, rep, 1) for rep in range(1, len(pid.repeats(3)) + 1)} - {""}
+
+
+def _sender_key(msg) -> str:
+    """How a resend is recognised: sender (MSH-3, MSH-4) and control ID; "" when it has none."""
+    return f"{msg.msh.field(3)}^{msg.msh.field(4)}|{msg.control_id}" if msg.control_id else ""
 
 
 def _now() -> datetime:
@@ -126,7 +135,7 @@ class Session:
             return self._receipt(n, when, messages[0] if messages else None, "unreadable", a, [], lines, None)
         msg = messages[0]
 
-        key = f"{msg.msh.field(3)}^{msg.msh.field(4)}|{msg.control_id}" if msg.control_id else ""
+        key = _sender_key(msg)
         digest = hashlib.sha256(text.strip("\r\n").encode("utf-8")).hexdigest()
         before = self.seen.get(key) if key else None
         if before and before["digest"] == digest:
@@ -143,7 +152,7 @@ class Session:
         issues = record["issues"] if record else []
         code, words = self._verdict(record)
 
-        held = refused = False
+        held, refused = False, any(i["message_id"] == CONFLICT for i in issues)
         if record and record["kind"] == "lab-report" and any(i["message_id"] == ORPHAN for i in issues):
             kept = text.strip("\r\n")
             if any(h["text"] == kept for h in self.held):
@@ -194,8 +203,8 @@ class Session:
                                           if warnings else "")
 
     def _release(self, when: datetime, ids: set[str]) -> list[dict]:
-        """Try again the held reports that share an identifier with the new registration; file
-        those that now match a patient. Each keeps its own message number, so its record id is
+        """Try again the held reports that share an identifier with the new registration; release
+        those that now match a patient, filed or refused (link.conflicting-identifiers). Each keeps its own message number, so its record id is
         the one it had when it arrived."""
         released, still = [], []
         for h in self.held:
@@ -211,8 +220,11 @@ class Session:
                     "code": code, "code_name": acks.CODE_NAMES[code], "text": words,
                     "issues": record["issues"], "lines": text_lines(h["text"]),
                     "record_id": record["record_id"], "linked_patient": record.get("linked_patient"),
+                    "filed": record.get("linked_patient") is not None,
                     "resources": len(record["resources"]),
                 })
+                if not released[-1]["filed"]:      # refused: nothing of it was kept
+                    self.seen.pop(_sender_key(parse_text(h["text"])[0]), None)
             else:
                 still.append(h)
         self.held = still

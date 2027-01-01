@@ -61,3 +61,9 @@ def test_rows_fit_the_data_present_and_the_page_escapes_its_text():
     assert "Mistakes" not in details and "Names" in details
     assert all(real in (provenance.INVENTED, provenance.PLACE, provenance.NUMBER) for _, _, real in provenance.rows(ex))
     assert "<script" not in provenance.html([{"kind": "unknown", "path": "<script>", "files": 1}])
+
+
+def test_an_input_outside_the_project_shows_only_its_name(tmp_path):
+    (tmp_path / "feed").mkdir()
+    [entry] = provenance.describe([tmp_path / "feed"])
+    assert entry["path"] == "feed"

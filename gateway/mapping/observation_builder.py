@@ -17,7 +17,6 @@ error already fails the report, and a resource built from a broken value would o
 from __future__ import annotations
 
 import html
-import re
 
 from gateway.mapping.fhir_json import fhir_decimal, resource_id
 from gateway.model.canonical import IngestIssue, LabReport, LabResult, SourceRef
@@ -25,8 +24,8 @@ from gateway.model.canonical import IngestIssue, LabReport, LabResult, SourceRef
 AU_CORE_PATH_RESULT = "http://hl7.org.au/fhir/core/StructureDefinition/au-core-diagnosticresult-path"
 OBS_CATEGORY = "http://terminology.hl7.org/CodeSystem/observation-category"
 
-# A "unit" that says there is none: a UCUM annotation on its own ({nominal}) or "n/a".
-NO_UNIT = re.compile(r"^(\{[^{}]*\}|n/a)$", re.IGNORECASE)
+# A "unit" that says there is none. Other UCUM annotations ({titer}, {index}) say what the value is.
+NO_UNIT = {"{nominal}", "n/a"}
 
 Trace = dict[str, SourceRef]
 
@@ -127,7 +126,7 @@ def build_observation(report: LabReport, result: LabResult, patient_id: str,
             trace["Observation.valueString"] = result.value.source
             # FHIR gives a text value no place for a unit, but some labs send one ("<20", mg/dL).
             # It is kept beside the value, in the lab's own words, never joined onto the text.
-            if result.units.value and not NO_UNIT.match(result.units.value):
+            if result.units.value and result.units.value.casefold() not in NO_UNIT:
                 obs["note"] = [{"text": f"Unit sent by the lab: {result.units.value}"}]
                 trace["Observation.note"] = result.units.source
     trace["Observation.value"] = result.value.source

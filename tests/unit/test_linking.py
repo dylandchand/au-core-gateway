@@ -162,8 +162,127 @@ def test_a_registration_with_an_error_does_not_replace_a_sound_one():
 
 
 def test_a_different_given_name_or_sex_is_flagged():
-    from gateway.pipeline import _index, _link_one
+    from gateway import linking
     entry, report = lab(PID_JANE.replace("CITIZEN^JANE", "CITIZEN^TOM").replace("|F", "|M"))
-    _link_one(entry, report, _index([registered()]), RULES["patient"]["sex"]["map"])
+    linking.link(entry, report, linking.index([registered()]), RULES["patient"]["sex"]["map"])
     assert codes(entry) == [("warning", "link.demographic-mismatch", "PID-5[1].2"),
                             ("warning", "link.demographic-mismatch", "PID-8")]
+
+
+# The best fit wins, and two equal fits are refused. Each case below once filed a result under the
+# wrong person, some of them with no warning at all.
+
+JANE_REPORT_BLANK = PID_JANE.replace("CITIZEN^JANE^^^^^L||19800215|F", "|||")
+NEWBORN = f"PID|1||{CARD}~DL2^^^DEMOLAB^MR||CITIZEN^BABY^^^^^L||20261010|F"     # mother's card, no IHI yet
+
+
+def test_a_newborn_registered_under_the_mothers_medicare_number_is_not_the_mother():
+    for report in (PID_JANE, JANE_REPORT_BLANK):
+        for order, mother in (((PID_JANE, NEWBORN), "adt-A1"), ((NEWBORN, PID_JANE), "adt-A2")):
+            entry = link_to(report, *order)
+            assert (entry["linked_patient"], codes(entry)) == (mother, [])
+    for order, baby in (((PID_JANE, NEWBORN), "adt-A2"), ((NEWBORN, PID_JANE), "adt-A1")):
+        entry = link_to(NEWBORN, *order)
+        assert (entry["linked_patient"], codes(entry)) == (baby, [])
+
+
+def test_a_shared_medicare_number_alone_is_refused():
+    for registrations in ((PID_JANE, NEWBORN), (PID_JANE,), (NEWBORN,)):
+        entry = link_to(f"PID|1||{CARD}||CITIZEN^^^^^^L|||F", *registrations)
+        assert entry["linked_patient"] is None and codes(entry) == [("error", "link.orphan-result", "PID-3")]
+        assert "families share one" in entry["issues"][0]["message"]
+
+
+def test_a_shared_medicare_number_with_a_name_and_birth_date_says_who():
+    for who, n in (("CITIZEN^JANE^^^^^L||19800215|F", 1), ("CITIZEN^BABY^^^^^L||20261010|F", 2)):
+        entry = link_to(f"PID|1||{CARD}||{who}", PID_JANE, NEWBORN)
+        assert (entry["linked_patient"], entry["linked_by"], codes(entry)) == (f"adt-A{n}", "medicare", [])
+
+
+def test_a_relative_on_the_same_card_is_flagged_not_refused():
+    # Jane's registration has no Medicare number; her child's has the family card.
+    jane = PID_JANE.replace(f"~{CARD}", "")
+    entry = link_to(PID_JANE, jane, NEWBORN)
+    assert (entry["linked_patient"], entry["linked_by"]) == ("adt-A1", "ihi")
+    assert codes(entry) == [("warning", "link.demographic-mismatch", "PID-3[2]")]
+    # but Jane registered with a card of her own, and somebody else's on the report, is two people
+    entry = link_to(PID_JANE, PID_JANE.replace("22968184811", "24774045385"), NEWBORN)
+    assert entry["linked_patient"] is None
+    assert codes(entry) == [("error", "link.conflicting-identifiers", "PID-3[2]")]
+
+
+def test_a_medicare_match_with_another_mrn_from_the_same_lab_waits_for_its_patient():
+    # The newborn is registered; the mother's registration has not arrived. Her report is not the baby's.
+    entry = link_to(PID_JANE, NEWBORN)
+    assert entry["linked_patient"] is None and codes(entry) == [("error", "link.orphan-result", "PID-3")]
+
+
+def test_a_namesake_registered_later_does_not_take_over():
+    namesake = PID_JANE.replace(f"{IHI}~", "").replace("DL1", "DL2").replace("19800215", "19911111")
+    first = PID_JANE.replace(f"{IHI}~", "")
+    entry = link_to(first.replace("19800215", ""), first, namesake)
+    assert (entry["linked_patient"], entry["linked_by"], codes(entry)) == ("adt-A1", "mrn", [])
+
+
+def test_an_ihi_registered_to_someone_else_by_mistake_does_not_move_a_report():
+    tom = PID_TOM
+    jane_wrong = PID_JANE.replace(f"{IHI}~{CARD}", OTHER_IHI)            # Jane, with Tom's IHI
+    assert link_to(tom, tom, jane_wrong)["linked_patient"] == "adt-A1"
+    only_ihi = f"PID|1||{OTHER_IHI}||OTHER^TOM^^^^^L||19700101|M"
+    entry = link_to(only_ihi, tom, jane_wrong)                           # the IHI alone fits both
+    assert entry["linked_patient"] is None
+    assert codes(entry) == [("error", "link.conflicting-identifiers", "PID-3[1]")]
+    # once Jane's registration is corrected, the IHI is Tom's alone again
+    jane_right = PID_JANE.replace(f"~{CARD}", "")
+    for report in (tom, only_ihi):
+        entry = link_to(report, tom, jane_wrong, jane_right)
+        assert (entry["linked_patient"], codes(entry)) == ("adt-A1", [])
+
+
+def test_an_mrn_typed_onto_someone_else_is_not_an_update_of_them():
+    # Both registered as DL1, no other number: the surname and birth date say they are two people.
+    jane, other = ("PID|1||" + MRN + "||" + who for who in ("CITIZEN^JANE^^^^^L||19800215|F", "OTHER^JANE^^^^^L||19911111|F"))
+    entry = link_to(jane.replace("CITIZEN^JANE^^^^^L||19800215|F", "|||"), jane, other)
+    assert entry["linked_patient"] is None
+    assert codes(entry) == [("error", "link.conflicting-identifiers", "PID-3[1]")]
+
+
+def test_an_ihi_that_was_corrected_no_longer_names_the_patient():
+    wrong = PID_JANE.replace(IHI, OTHER_IHI)
+    entry = link_to(f"PID|1||{OTHER_IHI}||||||", wrong, PID_JANE)
+    assert entry["linked_patient"] is None and codes(entry) == [("error", "link.orphan-result", "PID-3")]
+    assert link_to(PID_JANE, wrong, PID_JANE)["linked_patient"] == "adt-A2"
+
+
+def test_blank_and_placeholder_numbers_name_nobody():
+    for junk in ('""^^^AUSHIC^NI', "0000000000000000^^^AUSHIC^NI", "00000000000^^^AUSHIC^MC", '""^^^AUSHIC^MC'):
+        jane, tom = (f"PID|1||{junk}~{mrn}^^^DEMOLAB^MR||{who}" for mrn, who in
+                     (("DL1", "CITIZEN^JANE^^^^^L||19800215|F"), ("DL2", "OTHER^TOM^^^^^L||19700101|M")))
+        entry = link_to(jane, jane, tom)
+        assert (entry["linked_patient"], entry["linked_by"], codes(entry)) == ("adt-A1", "mrn", [])
+        stranger = link_to(f"PID|1||{junk}~DL9^^^DEMOLAB^MR||NEW^ZOE^^^^^L||19700101|F", jane)
+        assert stranger["linked_patient"] is None
+    null_mrn = 'PID|1||""^^^DEMOLAB^MR||{}'
+    entry = link_to(null_mrn.format("NEW^ZOE^^^^^L||19700101|F"), null_mrn.format("CITIZEN^JANE^^^^^L||19800215|F"))
+    assert entry["linked_patient"] is None
+
+
+def test_another_mrn_from_the_same_lab_is_flagged():
+    # Nobody is registered with DL999 yet: the IHI still decides, but a person should look.
+    entry = link(PID_JANE.replace("DL1", "DL999"))
+    assert entry["linked_patient"] == "adt-A1"
+    assert codes(entry) == [("warning", "link.demographic-mismatch", "PID-3[3]")]
+
+
+def test_an_ihi_that_fails_its_check_is_flagged_and_not_matched_on():
+    entry = link(PID_JANE.replace("8003608333647261", "8003608333647262"))
+    assert (entry["linked_patient"], entry["linked_by"]) == ("adt-A1", "mrn")
+    assert codes(entry) == [("warning", "link.demographic-mismatch", "PID-3[1]")]
+
+
+def test_one_patient_registered_twice_by_a_lab_still_links():
+    twice = PID_JANE.replace("DL1", "DL7")                               # a second MRN by mistake
+    assert link_to(PID_JANE, PID_JANE, twice)["linked_patient"] == "adt-A1"
+    assert link_to(twice, PID_JANE, twice)["linked_patient"] == "adt-A2"
+    entry = link_to(PID_JANE.replace(f"~{MRN}", ""), PID_JANE, twice)     # no MRN: the later one
+    assert (entry["linked_patient"], codes(entry)) == ("adt-A2", [])

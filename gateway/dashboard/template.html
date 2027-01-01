@@ -486,7 +486,7 @@ __SITE_HEADER__
         <button role="tab" id="tab-ex" aria-controls="ft-ex" aria-selected="false" tabindex="-1"></button>
       </div>
       <div role="tabpanel" id="ft-scale" aria-labelledby="tab-scale" hidden>
-        <p class="tab-intro">A <button type="button" class="term" data-term="faultinjection">fault injector</button> broke <span id="ft-count"></span> records of the synthetic population in ten realistic ways; all of them are scored below.</p>
+        <p class="tab-intro">A <button type="button" class="term" data-term="faultinjection">fault injector</button> broke <span id="ft-count"></span> records of the synthetic population in <span id="ft-kinds"></span> realistic ways; all of them are scored below.</p>
         <div class="fault-kpis" id="fault-kpis"></div>
         <div class="matrix-head">
           <h3>Which check caught each kind of mistake</h3>
@@ -820,7 +820,7 @@ __SITE_FOOTER__
     </div></div>`}
     ${!L.total ? `<div><div class="lane-label">Lab results <small>${term("oru", "results messages")}</small></div><p class="lane-none">None in this run.</p></div>` : `<div><div class="lane-label">Lab results <small>${term("oru", "results messages")}</small></div><div class="lane four">
       ${stage("Received", fmt(L.total), `${fmt(L.results)} test results inside`)}${arrow}
-      ${stage(`${term("linking", "Matched")} to a patient`, `${fmt(L.linked)} <small class="muted">/ ${fmt(L.total)}</small>`, dropTxt(L.orphans, "unmatched"))}${arrow}
+      ${stage(`${term("linking", "Matched")} to a patient`, `${fmt(L.linked)} <small class="muted">/ ${fmt(L.total)}</small>`, dropTxt(L.orphans, "unmatched") + (L.refused ? ` · <span class="drop">${fmt(L.refused)} refused</span>` : ""))}${arrow}
       ${stage("Translated", fmt(O.built), dropTxt(O.not_converted, "results not translated"))}${arrow}
       ${stage(`Pass ${term("aucore", "AU Core")}`, `${fmt(oPassed)} <small class="muted">/ ${fmt(O.validated)} checked</small>`,
               `${dropTxt(O.failed_validation, "failed the check")}<span class="tech"> · ${fmt(O.shapes_validated)} of ${fmt(O.shapes)} shapes</span>`, true)}
@@ -865,6 +865,7 @@ __SITE_FOOTER__
   }
   if (F) {
     $("ft-count").textContent = fmt(F.injected);
+    $("ft-kinds").textContent = fmt(F.types.length);
     const c = F.clean;
     const kpi = (k, val, n) => `<div><span class="k">${k}</span><span class="v">${val}</span><span class="n">${n}</span></div>`;
     $("fault-kpis").innerHTML = [
@@ -1034,7 +1035,7 @@ __SITE_FOOTER__
       const badges = r[R.err] ? pill("error", plural(r[R.err], "error"))
                    : toCheck ? pill("warning", "Check") : pill("pass", "Passed");
       const sub = r[R.kind] === "L"
-        ? (r[R.link] >= 0 ? `${plural(r[R.res], "test result")}` : `${plural(r[R.res], "test result")} · no patient match`)
+        ? (r[R.link] >= 0 ? `${plural(r[R.res], "test result")}` : `${plural(r[R.res], "test result")} · ${{ "-3": "names two patients", "-4": "not read" }[r[R.link]] || "no patient match"}`)
         : esc(D.files[r[R.file]].split("/").pop());
       return `<button class="rec" data-row="${i}" aria-current="${i === st.selected}">
         <span class="stripe ${r[R.pass] ? "pass" : "fail"}"></span>
@@ -1174,7 +1175,7 @@ __SITE_FOOTER__
   function observationsPane(r, d, missing) {
     const list = d.observations || [];
     const notes = [];
-    if (r[R.link] < 0) notes.push("This report was not matched to a patient, so none of its results were translated.");
+    if (r[R.link] < 0) notes.push({ "-3": "This report names more than one patient, so none of its results were translated.", "-4": "This report could not be read, so none of its results were translated." }[r[R.link]] || "This report was not matched to a patient, so none of its results were translated.");
     else {
       const notBuilt = r[R.res] - r[R.obs];
       if (notBuilt > 0) notes.push(`${fmt(notBuilt)} of ${plural(r[R.res], "result")} were not translated because of a format problem, highlighted in the lab's message.`);
@@ -1210,6 +1211,8 @@ __SITE_FOOTER__
       return "This patient registration was translated into an AU Core patient record and passed every check.";
     }
     if (r[R.kind] === "L") {
+      if (r[R.link] === -3) return `This lab report names more than one patient, so nothing in it (${plural(r[R.res], "test result")}) was filed. Either could be the mistake, so the gateway refuses to choose; the problem below shows where.`;
+      if (r[R.link] === -4) return "The gateway could not read this lab report, so nothing in it was filed. The problem below says why.";
       if (r[R.link] < 0) return `No registered patient matches this lab report, so its ${plural(r[R.res], "test result")} could not be filed. The gateway flags it instead of guessing who it belongs to.`;
       const by = d && d.linked_by ? ` using their ${LINK_NAME[d.linked_by] || d.linked_by}` : "";
       const notBuilt = r[R.res] - r[R.obs];
@@ -1240,7 +1243,7 @@ __SITE_FOOTER__
     if (r[R.kind] === "L") {
       link = r[R.link] >= 0
         ? `<span>Patient: <button class="linkbtn" data-goto="${r[R.link]}">open the matched registration</button><span class="tech"> (${esc(rows[r[R.link]][R.id])}${d && d.linked_by ? `, by ${esc(d.linked_by.toUpperCase())}` : ""})</span></span>`
-        : `<span class="drop">Not matched to any registered patient</span>`;
+        : `<span class="drop">${{ "-3": "Filed under nobody: it names more than one patient", "-4": "Not read, so not matched to a patient" }[r[R.link]] || "Not matched to any registered patient"}</span>`;
     }
     const where = d && d.hl7.length ? `${esc(D.files[r[R.file]])}, lines ${d.hl7[0][0]}–${d.hl7[d.hl7.length - 1][0]}` : esc(D.files[r[R.file]]);
     let out = `<div class="panel detail-head">
@@ -1335,7 +1338,7 @@ __SITE_FOOTER__
       const best = caught.sort((a, b) => score(b) - score(a) || a - b)[0];
       if (best !== undefined) examples.push(["A planted mistake being caught", best]);
     }
-    const orphan = firstWhere((r) => r[R.kind] === "L" && r[R.link] < 0 && D.detail[r[R.id]]);
+    const orphan = firstWhere((r) => r[R.kind] === "L" && r[R.link] === -2 && D.detail[r[R.id]]);
     if (orphan >= 0) examples.push(["A lab report that matched nobody", orphan]);
     const cleanL = firstWhere((r) => r[R.kind] === "L" && r[R.pass] && !r[R.warn] && r[R.val] > 0 && D.detail[r[R.id]]);
     if (cleanL >= 0) examples.push(["A clean lab report", cleanL]);

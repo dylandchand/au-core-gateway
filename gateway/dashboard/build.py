@@ -19,6 +19,7 @@ import json
 from pathlib import Path
 
 from gateway import provenance, site
+from gateway.linking import REFUSED
 
 TEMPLATE = Path(__file__).resolve().parent / "template.html"
 HL7_NAMES = Path(__file__).resolve().parents[1] / "hl7_names.json"   # shared with the inspector
@@ -141,8 +142,9 @@ LABELS: dict[str, tuple[str, str]] = {
     "link.conflicting-identifiers": ("Identifiers name different patients",
                                      "One identifier in this report matches a registered patient and another does not belong to "
                                      "them. Either could be the mistake, so the results were not filed under anyone."),
-    "link.demographic-mismatch": ("Name, birth date or sex differs",
-                                  "The identifier matches a registered patient but the details differ. A person should check it is the right patient."),
+    "link.demographic-mismatch": ("Patient details differ",
+                                  "The strongest identifier matches a registered patient, but the name, birth date, sex or another identifier "
+                                  "differs from the registration. A person should check it is the right patient."),
 }
 
 
@@ -183,6 +185,16 @@ def select_detail(records: list[dict], always: set[str] = frozenset()) -> set[st
     return chosen
 
 
+def _not_filed(record: dict) -> int:
+    """Why a record links to no patient: -1 not a lab report, -2 nobody matches, -3 it names more
+    than one person, -4 it was not read that far."""
+    if record["kind"] != "lab-report":
+        return -1
+    if any(i["message_id"] in REFUSED for i in record["issues"]):
+        return -3
+    return -2 if "linked_patient" in record else -4       # matching was tried, or never reached
+
+
 def hl7_names() -> dict:
     """Plain names for HL7 segments, fields and components (gateway/hl7_names.json)."""
     return {k: v for k, v in json.loads(HL7_NAMES.read_text(encoding="utf-8")).items() if not k.startswith("_")}
@@ -220,7 +232,7 @@ def build_data(report: dict, root: Path, resources: Path,
             r["record_id"], KIND_CODES.get(r["kind"], "U"), 1 if r["status"] == "pass" else 0,
             c["error"], c["could-not-check"], c["warning"], c["info"],
             file_index[r["source_path"]],
-            index.get(linked, -1) if linked else (-2 if r["kind"] == "lab-report" else -1),
+            index.get(linked, -1) if linked else _not_filed(r),
             r.get("result_count", 0),
             sorted({issue_index[i["message_id"]] for i in r["issues"]}),
             r.get("observations", 0), len(r.get("resources", [])),

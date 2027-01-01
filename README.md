@@ -212,7 +212,7 @@ make test         # unit tests, no Java, seconds
 make validate     # integration tests against the real validator, ~2-3 min
 make demo         # all fixtures; report and dashboard in out/
 make scale        # 1,000-patient Synthea population, end to end, round trip, fault test (~6 min)
-make demo-faults  # the population with 250 planted mistakes; dashboard in out/faulted/
+make demo-faults  # the population with 325 planted mistakes; dashboard in out/faulted/
 make history      # recorded runs; `python -m gateway diff` shows what changed between two
 ```
 
@@ -369,11 +369,16 @@ the same inputs, matched on record, issue and HL7 field, and exits 1 if anything
 - **Partial dates stay partial; timezones are never guessed.** `1980` never becomes `1980-01-01`.
 - **Linking prefers the strongest identifier**: IHI, then the lab's MRN, then Medicare. A report
   that matches nobody is flagged, never attached to a best guess.
-- **Identifiers must agree.** If a report's identifiers belong to two registered patients, or its
-  valid IHI is not the one the matched patient is registered with, it is filed under nobody
-  (`link.conflicting-identifiers`). A Medicare number counts only with its individual reference
-  number (the 11th digit), because a family can share a card. A different name, birth date or sex
-  is a warning.
+- **The best fit wins, and a tie is refused.** When several patients share an identifier, the one
+  who matches on the strongest, then on the most, gets the report. If an identifier belongs to
+  somebody else, the valid IHI is not the one the patient is registered with, or two patients fit
+  equally well, it is filed under nobody (`link.conflicting-identifiers`). A different name, birth
+  date, sex or MRN from the same lab is a warning.
+- **A Medicare number is weak evidence.** It counts only with its individual reference number (the
+  11th digit), because a family can share a card, and it never overrules the lab's own MRN: a
+  newborn is often registered under the mother's number. On its own it files a report only if the
+  given name and birth date match too. Blank, placeholder and mistyped numbers
+  identify nobody.
 - **The latest registration counts.** An update or a corrected resend replaces what was known of a
   patient; a registration with an error never replaces one without.
 - **One patient per message.** HL7 lets one lab message report on several patients. The gateway does
